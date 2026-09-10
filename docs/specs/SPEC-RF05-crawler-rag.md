@@ -13,9 +13,12 @@ Deixar o aluno praticar o idioma falando sobre o que ele realmente lê — notí
 1. URL detectada na mensagem (regex http/https) com pouco ou nenhum texto adicional ⇒ intenção `enviar_url`. Se vier com texto relevante ("olha isso, o que acha?"), registra a URL **e** segue como `conversar`.
 2. Crawler: GET com timeout 10 s, `User-Agent` identificado, segue até 3 redirects, respeita `robots.txt`. Só `text/html`. Tamanho máx. 2 MB.
 3. Limpeza: extrai título + corpo principal (readability), remove nav/rodapé/scripts. Texto limpo máx. 20 000 caracteres (trunca).
-4. Chunking: ~800 tokens com sobreposição de 100. Cada chunk gera um embedding (1536 dims) → linha em `materiais_contexto` (uma linha por chunk, agrupadas por `url_origem`).
+4. Chunking: ~800 tokens com sobreposição de 100. Cada chunk gera um embedding de **1024 dims** com o modelo local `Qwen/Qwen3-Embedding-0.6B` (ADR-005) → linha em `materiais_contexto` (uma linha por chunk, agrupadas por `url_origem`).
+   - Embeddings são **assimétricos**: chunks são vetorizados como `tipo="documento"` (texto puro); a mensagem do aluno como `tipo="consulta"` (com instrução `Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: …`).
+   - Vetores L2-normalizados; o modelo roda em CPU, carregado uma vez no lifespan da app. Nenhum conteúdo sai do servidor para gerar embeddings.
+   - Trocar `EMBEDDING_MODEL`/`EMBEDDING_DIMS` exige **reindexar** todos os materiais (script `scripts/reindexar_materiais.py`, fase 5).
 5. Processamento é **assíncrono**: o tutor confirma na hora ("Recebi o link, já vou ler!") e o material fica `status='processando'` até concluir. Falha → `status='erro'` e o tutor avisa.
-6. Recuperação (`recuperar_contexto`): embedding da mensagem atual → top-k (k=4) por similaridade de cosseno, filtrado por `usuario_id`, limiar 0,75. Resultado vai ao prompt do `gerar_resposta` como "materiais do aluno".
+6. Recuperação (`recuperar_contexto`): embedding da mensagem atual (`tipo="consulta"`) → top-k (k=4) por similaridade de cosseno no índice HNSW, filtrado por `usuario_id`, limiar 0,70 (calibrar após medir com o Qwen3). Resultado vai ao prompt do `gerar_resposta` como "materiais do aluno".
 7. Em modo proativo, se a sessão tem `topico_contexto` apontando para um material, usa os chunks daquele material diretamente.
 8. Materiais são do aluno; nunca compartilhados entre usuários.
 
@@ -31,7 +34,10 @@ class Crawler(Protocol):
     async def fetch_clean(self, url: str) -> PaginaLimpa: ...   # título, texto
 
 class EmbeddingProvider(Protocol):
-    async def embed(self, textos: list[str]) -> list[list[float]]: ...
+    nome: str
+    dimensoes: int            # 1024 para o Qwen3-Embedding-0.6B
+    requer_chave: bool        # False para o provedor local
+    async def embed(self, textos: list[str], *, tipo: Literal["documento", "consulta"], api_key: str = "") -> list[list[float]]: ...
 
 class RAGService(Protocol):
     async def registrar_url(self, usuario_id: str, url: str) -> str: ...        # material_id
@@ -51,7 +57,9 @@ class RAGService(Protocol):
 |---|---|---|---|
 | T05.1 | Mensagem só com URL | intenção `enviar_url`, `url_enviada` preenchida | `test_intent_node.py` |
 | T05.2 | HTML com nav+artigo (fixture) | texto limpo contém artigo, não contém nav | `test_crawler.py` |
-| T05.3 | Texto de 5 000 tokens | chunks de ~800 com overlap 100 | `test_embeddings.py` |
+| T05.3 | Texto de 5 000 tokens | chunks de ~800 com overlap 100 | `test_rag_embeddings.py` |
+| T05.5 | Provedor local com modelo fake | consulta recebe instrução, documento não; saída com `dimensoes` colunas; vetor normalizado | `test_local_embedding.py` |
+| T05.6 | Roteador com provedor local | `embed()` funciona sem chave do aluno | `test_llm_router.py` |
 | T05.4 | Busca com stub de embeddings | retorna só trechos do `usuario_id` | `test_retriever.py` |
 
 ## Fora de escopo

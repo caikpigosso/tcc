@@ -8,6 +8,10 @@ from typing import Literal, Protocol, runtime_checkable
 Perfil = Literal["rapido", "forte", "embedding"]
 Provedor = Literal["openai", "anthropic", "deepseek"]
 
+#: Embeddings assimétricos: o texto indexado (``documento``) e a pergunta do aluno
+#: (``consulta``) podem receber tratamento diferente pelo provedor (ADR-005).
+TipoEmbedding = Literal["documento", "consulta"]
+
 
 @dataclass(frozen=True)
 class Mensagem:
@@ -57,9 +61,20 @@ class LLMProvider(Protocol):
 
 @runtime_checkable
 class EmbeddingProvider(Protocol):
-    """Adaptador de geração de embeddings."""
+    """Adaptador de geração de embeddings.
+
+    ``requer_chave`` distingue provedores remotos (chave do aluno) do provedor
+    local (modelo em CPU, sem chave). ``tipo`` permite embeddings assimétricos.
+    """
 
     nome: str
     dimensoes: int
+    requer_chave: bool
 
-    async def embed(self, textos: list[str], *, api_key: str) -> list[list[float]]: ...
+    async def embed(
+        self,
+        textos: list[str],
+        *,
+        api_key: str = "",
+        tipo: TipoEmbedding = "documento",
+    ) -> list[list[float]]: ...

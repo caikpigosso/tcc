@@ -17,12 +17,12 @@ class AuthError(Exception):
 
 def hash_password(senha: str) -> str:
     """Gera o hash bcrypt de uma senha em claro."""
-    return _pwd.hash(senha)
+    return str(_pwd.hash(senha))
 
 
 def verify_password(senha: str, senha_hash: str) -> bool:
     """Compara senha em claro com o hash armazenado."""
-    return _pwd.verify(senha, senha_hash)
+    return bool(_pwd.verify(senha, senha_hash))
 
 
 def create_access_token(

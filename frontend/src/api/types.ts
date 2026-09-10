@@ -29,6 +29,8 @@ export interface UsuarioOut {
   idioma_alvo: string;
   idioma_materno: string;
   fuso_horario: string;
+  /** Receber as respostas do tutor em áudio, mesmo escrevendo por texto. */
+  preferencia_audio: boolean;
 }
 
 export interface TokenProvedorOut {

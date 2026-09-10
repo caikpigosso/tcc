@@ -1,5 +1,7 @@
 """Nó ``gerar_resposta`` (RF01): a fala principal do tutor."""
 
+from typing import Any, Literal
+
 from langchain_core.runnables import RunnableConfig
 
 from app.agents.services import servicos
@@ -39,7 +41,7 @@ def _montar_mensagens(state: AgentState) -> list[Mensagem]:
     )
     mensagens: list[Mensagem] = [Mensagem("system", sistema)]
     for turno in (state.get("historico") or [])[-_MAX_TURNOS_HISTORICO:]:
-        papel = "user" if turno.papel == "aluno" else "assistant"
+        papel: Literal["user", "assistant"] = "user" if turno.papel == "aluno" else "assistant"
         mensagens.append(Mensagem(papel, turno.texto))
     texto = state.get("mensagem_texto") or ""
     if texto:
@@ -56,7 +58,7 @@ def _responder_em_audio(state: AgentState) -> bool:
     return bool(state.get("mensagem_era_audio") or state.get("preferencia_audio"))
 
 
-async def gerar_resposta(state: AgentState, config: RunnableConfig | None = None) -> dict:
+async def gerar_resposta(state: AgentState, config: RunnableConfig | None = None) -> dict[str, Any]:
     """Gera a resposta principal com o LLM de perfil forte."""
     llm = servicos(config).get("llm")
     if llm is None:

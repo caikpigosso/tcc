@@ -39,9 +39,9 @@ async def resumo(
     ha_7_dias = agora - timedelta(days=7)
 
     sessoes_agendadas = await session.scalar(
-        select(func.count()).select_from(SessaoEstudo).where(
-            SessaoEstudo.usuario_id == usuario.id, SessaoEstudo.status == StatusSessao.PENDENTE
-        )
+        select(func.count())
+        .select_from(SessaoEstudo)
+        .where(SessaoEstudo.usuario_id == usuario.id, SessaoEstudo.status == StatusSessao.PENDENTE)
     )
     correcoes = await session.scalar(
         select(func.count())

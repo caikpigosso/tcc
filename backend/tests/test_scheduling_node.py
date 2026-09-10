@@ -9,7 +9,16 @@ from tests.conftest import LLMStub, config
 
 
 async def test_agendamento_claro(estado, agora) -> None:
-    llm = LLMStub([{"data_hora": "2026-09-11T19:00:00-04:00", "recorrencia": None, "topico": "viagens", "ambiguo": False}])
+    llm = LLMStub(
+        [
+            {
+                "data_hora": "2026-09-11T19:00:00-04:00",
+                "recorrencia": None,
+                "topico": "viagens",
+                "ambiguo": False,
+            }
+        ]
+    )
     out = await extrair_agendamento(
         estado(mensagem_texto="amanhã às 19h, sobre viagens"), config(llm=llm, agora=agora)
     )
@@ -23,7 +32,9 @@ async def test_agendamento_claro(estado, agora) -> None:
 
 async def test_agendamento_ambiguo(estado, agora) -> None:
     llm = LLMStub([{"data_hora": None, "ambiguo": True}])
-    out = await extrair_agendamento(estado(mensagem_texto="mais tarde"), config(llm=llm, agora=agora))
+    out = await extrair_agendamento(
+        estado(mensagem_texto="mais tarde"), config(llm=llm, agora=agora)
+    )
     assert out["agendamento"].ambiguo is True
     assert "dia e o horário" in out["resposta_texto"]
 
@@ -35,7 +46,11 @@ async def test_data_invalida_e_ambigua(estado, agora) -> None:
 
 
 async def test_recorrencia(estado, agora) -> None:
-    llm = LLMStub([{"data_hora": "2026-09-11T08:00:00+00:00", "recorrencia": "diaria", "ambiguo": False}])
-    out = await extrair_agendamento(estado(mensagem_texto="todo dia 8h"), config(llm=llm, agora=agora))
+    llm = LLMStub(
+        [{"data_hora": "2026-09-11T08:00:00+00:00", "recorrencia": "diaria", "ambiguo": False}]
+    )
+    out = await extrair_agendamento(
+        estado(mensagem_texto="todo dia 8h"), config(llm=llm, agora=agora)
+    )
     assert out["agendamento"].recorrencia == "diaria"
     assert "todos os dias" in out["resposta_texto"]

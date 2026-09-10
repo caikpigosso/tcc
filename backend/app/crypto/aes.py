@@ -48,7 +48,9 @@ class TokenCipher:
         try:
             pt = self._aead.decrypt(nonce, ct, usuario_id.encode("utf-8"))
         except InvalidTag as exc:
-            raise CryptoError("Falha de autenticação: dado adulterado ou usuário incorreto.") from exc
+            raise CryptoError(
+                "Falha de autenticação: dado adulterado ou usuário incorreto."
+            ) from exc
         return pt.decode("utf-8")
 
     @staticmethod

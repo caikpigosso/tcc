@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from app.agents.nodes.correction import deve_analisar, detectar_erro, formatar_correcao, gerar_correcao
+from app.agents.nodes.correction import (
+    detectar_erro,
+    deve_analisar,
+    formatar_correcao,
+    gerar_correcao,
+)
 from app.agents.state import Correcao
 from tests.conftest import LLMStub, config
 
@@ -23,15 +28,17 @@ async def test_mensagem_curta_nao_chama_llm(estado) -> None:
 
 
 async def test_erro_detectado(estado) -> None:
-    llm = LLMStub([
-        {
-            "tem_erro": True,
-            "trecho_original": "I has eat lunch",
-            "trecho_corrigido": "I have eaten lunch",
-            "explicacao": "Present perfect usa 'have' + particípio.",
-            "categoria": "gramatica",
-        }
-    ])
+    llm = LLMStub(
+        [
+            {
+                "tem_erro": True,
+                "trecho_original": "I has eat lunch",
+                "trecho_corrigido": "I have eaten lunch",
+                "explicacao": "Present perfect usa 'have' + particípio.",
+                "categoria": "gramatica",
+            }
+        ]
+    )
     out = await detectar_erro(estado(mensagem_texto="I has eat lunch"), config(llm=llm))
     assert out["tem_erro"] is True
     assert out["correcao"].trecho_corrigido == "I have eaten lunch"

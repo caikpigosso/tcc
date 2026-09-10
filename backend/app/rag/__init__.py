@@ -1,7 +1,35 @@
 """RAG: crawler, chunking, embeddings e busca vetorial."""
 
-from app.rag.crawler import CrawlerError, PaginaLimpa, fetch_clean, limpar_html
+from app.rag.crawler import (
+    CrawlerError,
+    PaginaLimpa,
+    RobotsBloqueado,
+    fetch_clean,
+    limpar_cache_robots,
+    limpar_html,
+)
 from app.rag.embeddings import dividir_em_chunks
-from app.rag.retriever import RAGService
+from app.rag.retriever import (
+    K_PADRAO,
+    LIMIAR_SIMILARIDADE,
+    RAGService,
+    criar_rag_do_usuario,
+    montar_consulta_similares,
+    similaridade_de_distancia,
+)
 
-__all__ = ["CrawlerError", "PaginaLimpa", "RAGService", "dividir_em_chunks", "fetch_clean", "limpar_html"]
+__all__ = [
+    "K_PADRAO",
+    "LIMIAR_SIMILARIDADE",
+    "CrawlerError",
+    "PaginaLimpa",
+    "RAGService",
+    "RobotsBloqueado",
+    "criar_rag_do_usuario",
+    "dividir_em_chunks",
+    "fetch_clean",
+    "limpar_cache_robots",
+    "limpar_html",
+    "montar_consulta_similares",
+    "similaridade_de_distancia",
+]

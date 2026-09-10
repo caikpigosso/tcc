@@ -1,17 +1,40 @@
 """Nó ``registrar_url`` (RF05)."""
 
+from functools import partial
+from typing import Any
+
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.services import servicos
+from app.agents.services import servicos, tarefas_padrao
 from app.agents.state import AgentState
 
+MSG_SEM_URL = "Não encontrei um link na sua mensagem. Pode reenviar?"
+MSG_CONFIRMACAO = "Recebi o link! Vou ler e já uso na nossa próxima conversa."
 
-async def registrar_url(state: AgentState, config: RunnableConfig | None = None) -> dict:
-    """Enfileira a URL para processamento e confirma ao aluno."""
+
+async def registrar_url(state: AgentState, config: RunnableConfig | None = None) -> dict[str, Any]:
+    """Confirma na hora e deixa a indexação da URL para segundo plano (SPEC-RF05 §5).
+
+    O pipeline de RAG (crawler → chunks → embeddings → pgvector) leva dezenas de
+    segundos; esperá-lo aqui seguraria a confirmação do aluno no WhatsApp por
+    todo esse tempo. Por isso o nó **submete** o trabalho ao executor de tarefas
+    e responde na sequência — nenhum ``await`` do resultado.
+
+    O nó segue puro: não abre task, não toca rede nem banco. Quem dispara,
+    guarda a referência e vigia a exceção é o serviço ``tarefas`` (padrão em
+    ``services.tarefas_padrao``). Falha na indexação não volta para a conversa:
+    o ``RAGService`` grava o material com ``status='erro'`` para o dashboard e o
+    executor registra a exceção em log.
+    """
     url = state.get("url_enviada")
     if not url:
-        return {"resposta_texto": "Não encontrei um link na sua mensagem. Pode reenviar?"}
-    rag = servicos(config).get("rag")
+        return {"resposta_texto": MSG_SEM_URL}
+    disponiveis = servicos(config)
+    rag = disponiveis.get("rag")
     if rag is not None:
-        await rag.registrar_url(state["usuario_id"], url)
-    return {"resposta_texto": "Recebi o link! Vou ler e já uso na nossa próxima conversa."}
+        usuario_id = state["usuario_id"]
+        executor = disponiveis.get("tarefas") or tarefas_padrao()
+        executor.submeter(
+            partial(rag.registrar_url, usuario_id, url), nome=f"registrar_url:{usuario_id}"
+        )
+    return {"resposta_texto": MSG_CONFIRMACAO}

@@ -67,7 +67,7 @@ Modo **proativo** (sessão agendada disparada pelo scheduler) entra direto em `r
 | `classificar_intencao` | `nodes/intent.py` | `mensagem_texto`, `historico`, `ultimo_audio_agente` | `intencao`, `url_enviada` | Sim (modelo rápido/barato) | RF01, RF03, RF04, RF05 |
 | `extrair_agendamento` | `nodes/scheduling.py` | `mensagem_texto` | `agendamento`, `resposta_texto` | Sim (extração estruturada) | RF04 |
 | `transcrever_traduzir` | `nodes/fallback.py` | `ultimo_audio_agente`, `idioma_materno` | `resposta_texto` | Sim (tradução) | RF03 |
-| `registrar_url` | `nodes/materials.py` | `url_enviada` | `resposta_texto` | Não (delega ao serviço RAG) | RF05 |
+| `registrar_url` | `nodes/materials.py` | `url_enviada` | `resposta_texto` | Não (delega ao RAG **em segundo plano**) | RF05 |
 | `encerrar_sessao` | `nodes/session.py` | — | `resposta_texto` | Não | — |
 | `detectar_erro` | `nodes/correction.py` | `mensagem_texto`, `idioma_alvo` | `tem_erro`, `correcao` | Sim (modelo forte) | RF02 |
 | `gerar_correcao` | `nodes/correction.py` | `correcao` | (formata) | Não | RF02 |
@@ -89,9 +89,9 @@ Modo **proativo** (sessão agendada disparada pelo scheduler) entra direto em `r
 |---|---|---|
 | Classificar intenção, extrair agendamento | `rapido` | DeepSeek-chat, GPT-4o-mini |
 | Detectar erro, gerar resposta, traduzir | `forte` | Anthropic (Sonnet), GPT-4o |
-| Embeddings | `embedding` | text-embedding-3-small (1536 dims) |
+| Embeddings | `embedding` | **local**: `Qwen/Qwen3-Embedding-0.6B` em CPU (1024 dims, sem chave do aluno — ADR-005) |
 
-O perfil é escolhido pelo nó; o provedor concreto é decidido pelo roteador com base nos tokens que o aluno cadastrou e na ordem de preferência em `config.py`. Falha → fallback para o próximo provedor disponível.
+O perfil é escolhido pelo nó; o provedor concreto é decidido pelo roteador com base nos tokens que o aluno cadastrou e na ordem de preferência em `config.py`. Falha → fallback para o próximo provedor disponível. O perfil `embedding` é a exceção: roda localmente e não depende de chave.
 
 ## 6. Checkpointing e memória
 

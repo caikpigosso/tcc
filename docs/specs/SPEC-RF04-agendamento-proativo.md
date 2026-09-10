@@ -51,6 +51,8 @@ class Agendamento:
 | T04.2 | Extrair "mais tarde" | `ambiguo=True` | `test_scheduling_node.py` |
 | T04.3 | Job com 2 sessões pendentes, 1 futura | invoca grafo 2×, futura intacta | `test_scheduler_jobs.py` |
 | T04.4 | Job executado 2× simultaneamente | cada sessão disparada 1× | `test_scheduler_jobs.py` |
+| T04.5 | Sessão em andamento sem resposta do aluno há 24 h | `status='expirada'` | `test_sessao_expirada.py` |
+| T04.6 | Sessão pendente atrasada além do teto de disparo | `status='expirada'`; recorrência reagendada | `test_sessao_expirada.py` |
 
 ## Fora de escopo
 

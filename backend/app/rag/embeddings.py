@@ -6,7 +6,9 @@ _CHUNK_TOKENS = 800
 _OVERLAP_TOKENS = 100
 
 
-def dividir_em_chunks(texto: str, *, chunk_tokens: int = _CHUNK_TOKENS, overlap: int = _OVERLAP_TOKENS) -> list[str]:
+def dividir_em_chunks(
+    texto: str, *, chunk_tokens: int = _CHUNK_TOKENS, overlap: int = _OVERLAP_TOKENS
+) -> list[str]:
     """Divide por tokens aproximados (palavras) com sobreposição.
 
     Usa palavras como proxy de tokens para não depender de tokenizer nos testes;

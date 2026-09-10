@@ -5,9 +5,10 @@ from __future__ import annotations
 import base64
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,7 +30,9 @@ class Settings(BaseSettings):
     app_env: str = Field(default="dev", alias="APP_ENV")
     app_name: str = "AILang"
     api_prefix: str = "/api/v1"
-    cors_origins: list[str] = Field(default=["http://localhost:5173"], alias="CORS_ORIGINS")
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default=["http://localhost:5173"], alias="CORS_ORIGINS"
+    )
 
     # --- banco -------------------------------------------------------------
     database_url: str = Field(
@@ -56,20 +59,25 @@ class Settings(BaseSettings):
 
     # --- LLM / voz ---------------------------------------------------------
     # Ordem de preferência quando o aluno tem mais de um provedor cadastrado.
-    llm_preferencia_rapido: list[str] = Field(
+    llm_preferencia_rapido: Annotated[list[str], NoDecode] = Field(
         default=["deepseek", "openai", "anthropic"], alias="LLM_PREFERENCIA_RAPIDO"
     )
-    llm_preferencia_forte: list[str] = Field(
+    llm_preferencia_forte: Annotated[list[str], NoDecode] = Field(
         default=["anthropic", "openai", "deepseek"], alias="LLM_PREFERENCIA_FORTE"
     )
-    embedding_provider: str = Field(default="openai", alias="EMBEDDING_PROVIDER")
-    embedding_dims: int = 1536
+    # Embeddings do RAG (ADR-005): ``local`` roda Qwen3 em CPU sem chave; ``openai`` usa a API.
+    embedding_provider: str = Field(default="local", alias="EMBEDDING_PROVIDER")
+    embedding_model: str = Field(default="Qwen/Qwen3-Embedding-0.6B", alias="EMBEDDING_MODEL")
+    # Precisa casar com a coluna ``vector(N)`` de ``materiais_contexto`` (migration 0002).
+    embedding_dims: int = Field(default=1024, alias="EMBEDDING_DIMS")
 
     # --- agendador ---------------------------------------------------------
     scheduler_intervalo_segundos: int = Field(default=60, alias="SCHEDULER_INTERVALO_SEGUNDOS")
     fuso_padrao: str = Field(default="America/Campo_Grande", alias="FUSO_PADRAO")
 
-    @field_validator("cors_origins", "llm_preferencia_rapido", "llm_preferencia_forte", mode="before")
+    @field_validator(
+        "cors_origins", "llm_preferencia_rapido", "llm_preferencia_forte", mode="before"
+    )
     @classmethod
     def _split_csv(cls, v: object) -> object:
         if isinstance(v, str):

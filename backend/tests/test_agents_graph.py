@@ -19,22 +19,33 @@ async def test_conversa_sem_erro(estado) -> None:
 
 
 async def test_conversa_com_erro_gera_correcao_primeiro(estado) -> None:
-    llm = LLMStub([
-        {"tem_erro": True, "trecho_original": "I has eat", "trecho_corrigido": "I have eaten", "explicacao": "x", "categoria": "gramatica"},
-        "Sounds good! What did you eat?",
-    ])
+    llm = LLMStub(
+        [
+            {
+                "tem_erro": True,
+                "trecho_original": "I has eat",
+                "trecho_corrigido": "I have eaten",
+                "explicacao": "x",
+                "categoria": "gramatica",
+            },
+            "Sounds good! What did you eat?",
+        ]
+    )
     saida = await construir_grafo().ainvoke(
-        estado(mensagem_texto="I has eat lunch today", mensagem_era_audio=True), config(llm=llm, rag=RAGStub())
+        estado(mensagem_texto="I has eat lunch today", mensagem_era_audio=True),
+        config(llm=llm, rag=RAGStub()),
     )
     tipos = [r.tipo for r in saida["respostas"]]
     assert tipos == ["correcao", "audio"]
 
 
 async def test_ramo_agendar(estado, agora) -> None:
-    llm = LLMStub([
-        {"intencao": "agendar"},
-        {"data_hora": "2026-09-11T19:00:00-04:00", "ambiguo": False},
-    ])
+    llm = LLMStub(
+        [
+            {"intencao": "agendar"},
+            {"data_hora": "2026-09-11T19:00:00-04:00", "ambiguo": False},
+        ]
+    )
     saida = await construir_grafo().ainvoke(
         estado(mensagem_texto="podemos continuar amanhã às 19h?"), config(llm=llm, agora=agora)
     )

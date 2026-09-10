@@ -7,7 +7,7 @@ Estratégia em duas camadas:
 
 import json
 import re
-from typing import cast
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 
@@ -18,37 +18,89 @@ from app.llm.base import Mensagem
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 _SINAIS_NAO_ENTENDI = (
-    "não entendi", "nao entendi", "não escutei", "nao escutei", "repete", "repetir",
-    "pode escrever", "manda em texto", "escreve", "what?", "didn't understand",
-    "didnt understand", "i don't understand", "translate", "traduz", "tradução", "traducao",
-    "no entendí", "no entendi", "¿qué?",
+    "não entendi",
+    "nao entendi",
+    "não escutei",
+    "nao escutei",
+    "repete",
+    "repetir",
+    "pode escrever",
+    "manda em texto",
+    "escreve",
+    "what?",
+    "didn't understand",
+    "didnt understand",
+    "i don't understand",
+    "translate",
+    "traduz",
+    "tradução",
+    "traducao",
+    "no entendí",
+    "no entendi",
+    "¿qué?",
 )
 _SINAIS_ENCERRAR = (
-    "tchau", "até mais", "ate mais", "bye", "encerrar", "parar por hoje", "chega por hoje",
-    "adiós", "adios", "hasta luego", "goodbye", "see you",
+    "tchau",
+    "até mais",
+    "ate mais",
+    "bye",
+    "encerrar",
+    "parar por hoje",
+    "chega por hoje",
+    "adiós",
+    "adios",
+    "hasta luego",
+    "goodbye",
+    "see you",
 )
 # Horário explícito: "19h", "19 h", "19hs", "19:30", "7pm"
 _HORA_RE = re.compile(r"\b\d{1,2}\s?(?:h|hs|:\d{2}|pm|am)\b", re.IGNORECASE)
 _SINAIS_AGENDAR = (
-    "amanhã", "amanha", "hoje às", "hoje as", "horas", "agenda", "agendar",
-    "me lembra", "lembrete", "mais tarde", "sexta", "segunda", "terça", "terca",
-    "quarta", "quinta", "sábado", "sabado", "domingo", "todo dia", "toda semana",
-    "tomorrow", "schedule", "remind me", "later today", "next week", "every day",
+    "amanhã",
+    "amanha",
+    "hoje às",
+    "hoje as",
+    "horas",
+    "agenda",
+    "agendar",
+    "me lembra",
+    "lembrete",
+    "mais tarde",
+    "sexta",
+    "segunda",
+    "terça",
+    "terca",
+    "quarta",
+    "quinta",
+    "sábado",
+    "sabado",
+    "domingo",
+    "todo dia",
+    "toda semana",
+    "tomorrow",
+    "schedule",
+    "remind me",
+    "later today",
+    "next week",
+    "every day",
 )
 
 
 def _tem_sinal_agendamento(texto_lower: str) -> bool:
     return bool(_HORA_RE.search(texto_lower)) or any(s in texto_lower for s in _SINAIS_AGENDAR)
 
+
 _PROMPT_SISTEMA = (
     "Você classifica a intenção da mensagem de um aluno de idiomas conversando com um tutor. "
-    "Responda SOMENTE um JSON: {\"intencao\": <uma de: conversar, agendar, nao_entendi, "
+    'Responda SOMENTE um JSON: {"intencao": <uma de: conversar, agendar, nao_entendi, '
     "enviar_url, encerrar>}. Use 'agendar' apenas se o aluno pede para estudar/ser chamado em "
     "um momento futuro. Use 'nao_entendi' apenas se o aluno diz que não compreendeu um áudio "
     "ou pede transcrição/tradução. Na dúvida, 'conversar'."
 )
 
-_VALIDAS: frozenset[str] = frozenset({"conversar", "agendar", "nao_entendi", "enviar_url", "encerrar"})
+_VALIDAS: frozenset[str] = frozenset(
+    {"conversar", "agendar", "nao_entendi", "enviar_url", "encerrar"}
+)
 
 
 def _heuristica(texto: str, tem_audio_anterior: bool) -> tuple[Intencao | None, str | None]:
@@ -75,7 +127,9 @@ def _heuristica(texto: str, tem_audio_anterior: bool) -> tuple[Intencao | None, 
     return None, url
 
 
-async def classificar_intencao(state: AgentState, config: RunnableConfig | None = None) -> dict:
+async def classificar_intencao(
+    state: AgentState, config: RunnableConfig | None = None
+) -> dict[str, Any]:
     """Decide para qual ramo do grafo a mensagem vai (ver docs/DAG.md §4)."""
     texto = state.get("mensagem_texto", "") or ""
     tem_audio_anterior = bool(state.get("ultimo_audio_agente"))

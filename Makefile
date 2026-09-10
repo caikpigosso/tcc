@@ -1,15 +1,31 @@
-.PHONY: setup db-up db-down migrate dev dev-backend dev-frontend test test-backend test-frontend lint fmt clean
+.PHONY: setup setup-embeddings test-pg db-up db-down migrate dev dev-backend dev-frontend test test-backend test-frontend lint fmt clean
+
+# Interpretador usado para criar o venv. O python3 do sistema (macOS) ainda é
+# 3.9; o projeto exige >= 3.10. Sobrescreva com: make setup PYTHON=python3.12
+PYTHON ?= $(shell for v in python3.13 python3.12 python3.11 python3.10; do \
+	command -v $$v >/dev/null 2>&1 && echo $$v && break; done)
+
+#: Banco usado por `make test-pg` (o operador <=> do pgvector não existe em SQLite).
+PG_TEST_DSN ?= postgresql+asyncpg://ailang:ailang@localhost:5432/ailang_test
 
 PY := backend/.venv/bin/python
 PIP := backend/.venv/bin/pip
 
 setup: ## instala dependências do backend (venv) e do frontend
-	python3 -m venv backend/.venv
+	@test -n "$(PYTHON)" || { echo "Nenhum Python >= 3.10 encontrado no PATH."; exit 1; }
+	$(PYTHON) -m venv backend/.venv
 	$(PIP) install --upgrade pip
 	$(PIP) install -e "backend[dev,providers]"
 	cd frontend && npm install
 	@test -f .env || cp .env.example .env
 	@echo ">> Preencha o .env (AILANG_MASTER_KEY, JWT_SECRET, WhatsApp)."
+	@echo ">> RAG local: rode 'make setup-embeddings' para instalar o modelo de"
+	@echo "   embeddings (ADR-005). Sem ele, EMBEDDING_PROVIDER=local responde"
+	@echo "   sem contexto e o dashboard mostra os materiais como 'erro'."
+
+setup-embeddings: ## instala o extra de embeddings locais (torch, ~2 GB)
+	$(PIP) install -e "backend[local-embeddings]"
+	@echo ">> Primeiro uso baixa ~640 MB do modelo do Hugging Face."
 
 db-up: ## sobe Postgres + pgvector
 	docker compose up -d db
@@ -30,6 +46,12 @@ dev-frontend:
 	cd frontend && npm run dev
 
 test: test-backend test-frontend
+
+test-pg: ## testes que exigem Postgres real com pgvector (sobe o banco antes)
+	@docker exec ailang-db psql -U ailang -d ailang -c \
+		"SELECT 1 FROM pg_database WHERE datname='ailang_test'" -tA | grep -q 1 || \
+		docker exec ailang-db psql -U ailang -d ailang -c "CREATE DATABASE ailang_test"
+	cd backend && AILANG_TEST_PG_DSN=$(PG_TEST_DSN) ../$(PY) -m pytest -m "" -k postgres -v
 
 test-backend:
 	cd backend && ../$(PY) -m pytest

@@ -9,7 +9,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 
-from app.llm.base import EmbeddingProvider, LLMError, LLMProvider, Mensagem, Perfil, RespostaLLM
+from app.llm.base import (
+    EmbeddingProvider,
+    LLMError,
+    LLMProvider,
+    Mensagem,
+    Perfil,
+    RespostaLLM,
+    TipoEmbedding,
+)
 
 log = logging.getLogger(__name__)
 
@@ -79,13 +87,25 @@ class LLMRouter:
         raise ultimo_erro
 
     # ----------------------------------------------------------------- embed
-    async def embed(self, textos: list[str]) -> list[list[float]]:
-        """Gera embeddings com o provedor configurado."""
+    async def embed(
+        self, textos: list[str], *, tipo: TipoEmbedding = "documento"
+    ) -> list[list[float]]:
+        """Gera embeddings com o provedor configurado.
+
+        Provedores locais (``requer_chave=False``) não dependem de chave do aluno.
+        """
         if self._embedding is None:
             raise SemProvedorDisponivel("Nenhum provedor de embeddings configurado.")
+        if not getattr(self._embedding, "requer_chave", True):
+            return await self._embedding.embed(textos, tipo=tipo)
         chave = self._chaves.get(self._embedding.nome)
         if not chave:
             raise SemProvedorDisponivel(
                 f"Sem chave para o provedor de embeddings '{self._embedding.nome}'."
             )
-        return await self._embedding.embed(textos, api_key=chave)
+        return await self._embedding.embed(textos, api_key=chave, tipo=tipo)
+
+    @property
+    def dimensoes_embedding(self) -> int | None:
+        """Dimensão dos vetores do provedor de embeddings (``None`` se não houver)."""
+        return None if self._embedding is None else self._embedding.dimensoes

@@ -14,7 +14,7 @@ flowchart LR
     API --> G[Grafo LangGraph]
     G --> LLM[Roteador LLM<br/>OpenAI / Anthropic / DeepSeek]
     G --> VOZ[Voz<br/>STT / TTS]
-    G --> RAG[RAG<br/>pgvector]
+    G --> RAG[RAG<br/>Qwen3-Embedding local + pgvector]
     G --> DB[(PostgreSQL)]
     API --> DB
     SCH[APScheduler] -->|sessão agendada| G
@@ -31,9 +31,9 @@ flowchart LR
 | `db/` | Modelos SQLAlchemy, sessão, base. Espelha o diagrama de classes. | — |
 | `auth/` | Hash de senha (bcrypt) e emissão/validação de JWT para o dashboard. | `db` |
 | `crypto/` | AES-256-GCM para cifrar tokens de API do aluno (RNF01). | — |
-| `llm/` | Interface `LLMProvider` + roteador com fallback entre provedores. | `crypto` (descriptografa a chave do aluno) |
+| `llm/` | Interfaces `LLMProvider` / `EmbeddingProvider` + roteador com fallback. O provedor de embeddings padrão é **local** (`Qwen/Qwen3-Embedding-0.6B`, CPU) e não usa chave do aluno. | `crypto` (descriptografa a chave do aluno) |
 | `voice/` | Interfaces `STTProvider` / `TTSProvider` + adaptadores ElevenLabs e Fish Audio. | `crypto` |
-| `rag/` | Crawler de URL, geração de embeddings, busca por similaridade em pgvector. | `llm`, `db` |
+| `rag/` | Crawler de URL, chunking, geração de embeddings (modelo local, ADR-005), busca por similaridade em pgvector. | `llm`, `db` |
 | `agents/` | Estado, nós e o grafo LangGraph. Sem I/O direto — recebe serviços por injeção. | `llm`, `voice`, `rag` |
 | `whatsapp/` | Cliente de envio e handler do webhook de recebimento. | `agents`, `db` |
 | `scheduler/` | Jobs cron: dispara sessões proativas no horário agendado (RF04). | `whatsapp`, `agents`, `db` |
@@ -63,7 +63,7 @@ flowchart LR
 
 ## 5. Modelo de dados
 
-Espelha o diagrama de classes do projeto. Tabelas: `usuarios`, `configuracoes_api`, `sessoes_estudo`, `mensagens`, `materiais_contexto` (com coluna `vetor_embedding vector(1536)`). DDL completa em `backend/alembic/versions/`.
+Espelha o diagrama de classes do projeto. Tabelas: `usuarios`, `configuracoes_api`, `sessoes_estudo`, `mensagens`, `materiais_contexto` (com coluna `vetor_embedding vector(1024)`, dimensão do `Qwen3-Embedding-0.6B` — ADR-005). DDL completa em `backend/alembic/versions/`.
 
 ```mermaid
 erDiagram

@@ -4,6 +4,7 @@ Revision ID: 0001
 Revises:
 Create Date: 2026-09-10
 """
+
 from __future__ import annotations
 
 import sqlalchemy as sa
@@ -35,15 +36,25 @@ def upgrade() -> None:
         sa.Column("senha_hash", sa.String(255), nullable=False),
         sa.Column("idioma_alvo", sa.String(10), nullable=False, server_default="en"),
         sa.Column("idioma_materno", sa.String(10), nullable=False, server_default="pt-BR"),
-        sa.Column("fuso_horario", sa.String(64), nullable=False, server_default="America/Campo_Grande"),
-        sa.Column("criado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "fuso_horario", sa.String(64), nullable=False, server_default="America/Campo_Grande"
+        ),
+        sa.Column(
+            "criado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     )
     op.create_index("idx_telefone_whatsapp", "usuarios", ["telefone_whatsapp"])
 
     op.create_table(
         "configuracoes_api",
         sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("usuario_id", sa.String(36), sa.ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False, unique=True),
+        sa.Column(
+            "usuario_id",
+            sa.String(36),
+            sa.ForeignKey("usuarios.id", ondelete="CASCADE"),
+            nullable=False,
+            unique=True,
+        ),
         sa.Column("token_openai_criptografado", sa.Text),
         sa.Column("token_anthropic_criptografado", sa.Text),
         sa.Column("token_deepseek_criptografado", sa.Text),
@@ -54,45 +65,71 @@ def upgrade() -> None:
         sa.Column("ultimos4_deepseek", sa.String(4)),
         sa.Column("ultimos4_elevenlabs", sa.String(4)),
         sa.Column("ultimos4_fishaudio", sa.String(4)),
-        sa.Column("atualizado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "atualizado_em",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
     )
 
     op.create_table(
         "sessoes_estudo",
         sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("usuario_id", sa.String(36), sa.ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "usuario_id",
+            sa.String(36),
+            sa.ForeignKey("usuarios.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("data_agendada", sa.DateTime(timezone=True), nullable=False),
         sa.Column("status", status_sessao, nullable=False, server_default="pendente"),
         sa.Column("topico_contexto", sa.String(255)),
         sa.Column("recorrencia", sa.String(20)),
-        sa.Column("criado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "criado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     )
     op.create_index("idx_sessoes_pendentes", "sessoes_estudo", ["status", "data_agendada"])
 
     op.create_table(
         "mensagens",
         sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("sessao_id", sa.String(36), sa.ForeignKey("sessoes_estudo.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "sessao_id",
+            sa.String(36),
+            sa.ForeignKey("sessoes_estudo.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("remetente", remetente, nullable=False),
         sa.Column("tipo_conteudo", tipo_conteudo, nullable=False),
         sa.Column("conteudo_texto", sa.Text),
         sa.Column("url_audio", sa.String(500)),
         sa.Column("whatsapp_message_id", sa.String(100), unique=True),
-        sa.Column("enviada_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "enviada_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     )
     op.create_index("idx_mensagens_sessao", "mensagens", ["sessao_id", "enviada_em"])
 
     op.create_table(
         "materiais_contexto",
         sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("usuario_id", sa.String(36), sa.ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "usuario_id",
+            sa.String(36),
+            sa.ForeignKey("usuarios.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("url_origem", sa.String(500), nullable=False),
         sa.Column("titulo", sa.String(300)),
         sa.Column("chunk_indice", sa.Integer, nullable=False, server_default="0"),
         sa.Column("conteudo_extraido", sa.Text, nullable=False),
         sa.Column("status", status_material, nullable=False, server_default="processando"),
         sa.Column("vetor_embedding", Vector(1536)),
-        sa.Column("criado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "criado_em", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.UniqueConstraint("usuario_id", "url_origem", "chunk_indice", name="uq_material_chunk"),
     )
     op.execute(

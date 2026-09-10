@@ -10,7 +10,7 @@ O AILang atua como um tutor particular pró-ativo: conversa por texto e áudio, 
 - Correção pedagógica ativa antes de dar continuidade à conversa
 - Transcrição e tradução sob demanda quando o aluno não compreende um áudio
 - Agendamento de sessões e início proativo da conversa
-- Contextualização por RAG a partir de URLs enviadas pelo aluno
+- Contextualização por RAG a partir de URLs enviadas pelo aluno, com embeddings gerados localmente (sem enviar o conteúdo a terceiros)
 - Dashboard web para gestão de perfil e tokens de API (armazenados com AES-256)
 - Arquitetura agnóstica de provedor de LLM (OpenAI, Anthropic, DeepSeek) e de voz (ElevenLabs, Fish Audio)
 
@@ -33,6 +33,7 @@ Detalhes em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e o fluxo do grafo em
 |---|---|
 | Backend | Python 3.12, FastAPI, LangGraph, SQLAlchemy 2, Alembic |
 | Banco de dados | PostgreSQL 16 + pgvector |
+| Embeddings (RAG) | `Qwen/Qwen3-Embedding-0.6B` local, em CPU (sentence-transformers) |
 | Frontend | React 18, Vite, TypeScript |
 | Testes | pytest, vitest |
 

@@ -2,7 +2,7 @@
 
 import json
 import re
-from typing import cast
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 
@@ -33,7 +33,7 @@ def deve_analisar(texto: str) -> bool:
     return len(t.split()) >= _MIN_PALAVRAS
 
 
-async def detectar_erro(state: AgentState, config: RunnableConfig | None = None) -> dict:
+async def detectar_erro(state: AgentState, config: RunnableConfig | None = None) -> dict[str, Any]:
     """Consulta o LLM (perfil forte) para detectar erro na mensagem do aluno."""
     texto = state.get("mensagem_texto", "") or ""
     if state.get("modo") == "proativo" or not deve_analisar(texto):
@@ -88,7 +88,7 @@ def formatar_correcao(c: Correcao) -> str:
     return "\n".join(linhas)
 
 
-async def gerar_correcao(state: AgentState, config: RunnableConfig | None = None) -> dict:
+async def gerar_correcao(state: AgentState, config: RunnableConfig | None = None) -> dict[str, Any]:
     """Transforma a ``Correcao`` em texto pronto para envio."""
     c = state.get("correcao")
     if not state.get("tem_erro") or c is None:

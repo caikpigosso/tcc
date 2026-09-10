@@ -19,7 +19,10 @@ export const auth = {
     try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
   },
   set token(v: string | null) {
-    try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* noop */ }
+    try {
+      if (v) localStorage.setItem(TOKEN_KEY, v);
+      else localStorage.removeItem(TOKEN_KEY);
+    } catch { /* noop */ }
   },
 };
 

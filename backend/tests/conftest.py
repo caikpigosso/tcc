@@ -1,4 +1,9 @@
-"""Fixtures compartilhadas: dublês de LLM/RAG e relógio fixo."""
+"""Fixtures compartilhadas: dublês de LLM/RAG e relógio fixo.
+
+Também torna a suíte hermética: o pytest importa este módulo antes de qualquer
+arquivo de teste, então desligar aqui a leitura do ``.env`` garante que nenhum
+teste dependa da máquina em que roda.
+"""
 
 from __future__ import annotations
 
@@ -6,10 +11,14 @@ import json
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-import pytest
+import app.config
 
-from app.agents.state import AgentState, estado_inicial
-from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM
+app.config.Settings.model_config["env_file"] = None
+
+import pytest  # noqa: E402
+
+from app.agents.state import AgentState, estado_inicial  # noqa: E402
+from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM  # noqa: E402
 
 
 class LLMStub:
@@ -96,7 +105,12 @@ def estado() -> Callable[..., AgentState]:
     return _fazer
 
 
-def config(llm: object | None = None, rag: object | None = None, agora: object | None = None) -> dict:
+def config(
+    llm: object | None = None,
+    rag: object | None = None,
+    agora: object | None = None,
+    tarefas: object | None = None,
+) -> dict:
     """Monta o ``RunnableConfig`` com os serviços dublês."""
     conf: dict[str, object] = {}
     if llm is not None:
@@ -105,4 +119,6 @@ def config(llm: object | None = None, rag: object | None = None, agora: object |
         conf["rag"] = rag
     if agora is not None:
         conf["agora"] = agora
+    if tarefas is not None:
+        conf["tarefas"] = tarefas
     return {"configurable": conf}

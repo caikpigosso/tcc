@@ -2,7 +2,7 @@
 
 import json
 from datetime import datetime, timezone
-from typing import cast
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 
@@ -12,9 +12,9 @@ from app.llm.base import Mensagem
 
 _PROMPT_SISTEMA = (
     "Extraia um agendamento de estudo da mensagem do aluno. Agora é {agora} (ISO 8601, com "
-    "fuso). Responda SOMENTE um JSON: {{\"data_hora\": <ISO 8601 com fuso ou null>, "
-    "\"recorrencia\": <\"diaria\"|\"semanal\"|null>, \"topico\": <str|null>, "
-    "\"ambiguo\": <bool>}}. Marque ambiguo=true se não for possível determinar dia E hora "
+    'fuso). Responda SOMENTE um JSON: {{"data_hora": <ISO 8601 com fuso ou null>, '
+    '"recorrencia": <"diaria"|"semanal"|null>, "topico": <str|null>, '
+    '"ambiguo": <bool>}}. Marque ambiguo=true se não for possível determinar dia E hora '
     "(ex.: 'mais tarde', 'qualquer dia')."
 )
 
@@ -31,7 +31,9 @@ def _parse_iso(valor: object) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-async def extrair_agendamento(state: AgentState, config: RunnableConfig | None = None) -> dict:
+async def extrair_agendamento(
+    state: AgentState, config: RunnableConfig | None = None
+) -> dict[str, Any]:
     """Extrai data/hora/recorrência/tópico via LLM de perfil rápido."""
     svc = servicos(config)
     llm = svc.get("llm")

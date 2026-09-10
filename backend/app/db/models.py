@@ -33,6 +33,15 @@ def _uuid() -> str:
     return str(uuid.uuid4())
 
 
+def _valores(enum_cls: type[enum.Enum]) -> list[str]:
+    """Faz o SQLAlchemy persistir o *valor* do membro, não seu nome.
+
+    A migration cria os tipos do Postgres com os valores em minúsculas
+    (``processado``); sem isto o ORM tentaria gravar ``PROCESSADO``.
+    """
+    return [str(m.value) for m in enum_cls]
+
+
 class StatusSessao(str, enum.Enum):
     PENDENTE = "pendente"
     EM_ANDAMENTO = "em_andamento"
@@ -71,6 +80,9 @@ class Usuario(Base):
     fuso_horario: Mapped[str] = mapped_column(
         String(64), default="America/Campo_Grande", nullable=False
     )
+    # Quando ligada, o tutor responde em áudio mesmo sem o aluno ter mandado áudio
+    # (SPEC-RF01 §4) — é o que permite a sessão proativa do RF04 §7 sair em áudio.
+    preferencia_audio: Mapped[bool] = mapped_column(default=False, nullable=False)
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -124,7 +136,9 @@ class SessaoEstudo(Base):
     )
     data_agendada: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[StatusSessao] = mapped_column(
-        Enum(StatusSessao, name="status_sessao"), default=StatusSessao.PENDENTE, nullable=False
+        Enum(StatusSessao, name="status_sessao", values_callable=_valores),
+        default=StatusSessao.PENDENTE,
+        nullable=False,
     )
     topico_contexto: Mapped[str | None] = mapped_column(String(255))
     recorrencia: Mapped[str | None] = mapped_column(String(20))  # None | diaria | semanal
@@ -137,7 +151,13 @@ class SessaoEstudo(Base):
         back_populates="sessao", cascade="all, delete-orphan", order_by="Mensagem.enviada_em"
     )
 
-    __table_args__ = (Index("idx_sessoes_pendentes", "status", "data_agendada"),)
+    __table_args__ = (
+        # Usado pelos jobs do scheduler: varrem por status e data.
+        Index("idx_sessoes_pendentes", "status", "data_agendada"),
+        # Usado pelo dashboard e pelo runner, que filtram pelo aluno. O PostgreSQL
+        # não indexa chave estrangeira sozinho, e o ON DELETE CASCADE também usa.
+        Index("idx_sessoes_usuario", "usuario_id", "data_agendada"),
+    )
 
 
 class Mensagem(Base):
@@ -147,9 +167,11 @@ class Mensagem(Base):
     sessao_id: Mapped[str] = mapped_column(
         ForeignKey("sessoes_estudo.id", ondelete="CASCADE"), nullable=False
     )
-    remetente: Mapped[Remetente] = mapped_column(Enum(Remetente, name="remetente"), nullable=False)
+    remetente: Mapped[Remetente] = mapped_column(
+        Enum(Remetente, name="remetente", values_callable=_valores), nullable=False
+    )
     tipo_conteudo: Mapped[TipoConteudo] = mapped_column(
-        Enum(TipoConteudo, name="tipo_conteudo"), nullable=False
+        Enum(TipoConteudo, name="tipo_conteudo", values_callable=_valores), nullable=False
     )
     conteudo_texto: Mapped[str | None] = mapped_column(Text)
     url_audio: Mapped[str | None] = mapped_column(String(500))
@@ -159,6 +181,9 @@ class Mensagem(Base):
     )
 
     sessao: Mapped[SessaoEstudo] = relationship(back_populates="mensagens")
+
+    # Histórico da sessão e busca do último áudio do agente ordenam por estas colunas.
+    __table_args__ = (Index("idx_mensagens_sessao", "sessao_id", "enviada_em"),)
 
 
 class MaterialContexto(Base):
@@ -175,7 +200,7 @@ class MaterialContexto(Base):
     chunk_indice: Mapped[int] = mapped_column(default=0, nullable=False)
     conteudo_extraido: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[StatusMaterial] = mapped_column(
-        Enum(StatusMaterial, name="status_material"),
+        Enum(StatusMaterial, name="status_material", values_callable=_valores),
         default=StatusMaterial.PROCESSANDO,
         nullable=False,
     )
@@ -183,7 +208,9 @@ class MaterialContexto(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     if Vector is not None:
-        vetor_embedding: Mapped[list[float] | None] = mapped_column(Vector(1536))
+        # 1024 = dimensão do Qwen/Qwen3-Embedding-0.6B (ADR-005). Ao trocar de modelo,
+        # alterar aqui, criar migration e reindexar os materiais.
+        vetor_embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
 
     usuario: Mapped[Usuario] = relationship(back_populates="materiais")
 

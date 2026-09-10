@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import type { ResumoOut } from "@/api/types";
 import { Card, Stat } from "@/components/Card";
+import { useAuth } from "@/hooks/useAuth";
 
 function fmt(iso: string) { return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }); }
 
@@ -27,6 +28,45 @@ export default function Dashboard() {
           </>
         ) : <p className="muted" style={{ margin: 0 }}>Nenhuma sessão agendada. Combine um horário com o tutor no WhatsApp ou em Agendamentos.</p>}
       </Card>
+      <PreferenciaAudio />
     </>
+  );
+}
+
+/** Liga/desliga as respostas em áudio do tutor (PATCH /me). */
+function PreferenciaAudio() {
+  const { usuario, carregando, recarregar } = useAuth();
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const ligada = usuario?.preferencia_audio ?? false;
+
+  async function alternar() {
+    setErro(null); setSalvando(true);
+    try { await api.patchMe({ preferencia_audio: !ligada }); await recarregar(); }
+    catch (e) { setErro(e instanceof ApiError ? e.message : "Falha ao salvar a preferência."); }
+    finally { setSalvando(false); }
+  }
+
+  return (
+    <Card titulo="Preferências">
+      {erro && <p className="error">{erro}</p>}
+      {carregando || !usuario ? (
+        <p className="muted" style={{ margin: 0 }}>Carregando…</p>
+      ) : (
+        <div className="row">
+          <div style={{ flex: 1, minWidth: 240 }}>
+            <p style={{ margin: "0 0 4px", fontWeight: 600 }}>Respostas em áudio</p>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Com a preferência ligada o tutor responde em áudio mesmo quando você escreve — inclusive
+              nas sessões que ele inicia no horário combinado.
+            </p>
+          </div>
+          <span className={`badge ${ligada ? "ok" : ""}`}>{ligada ? "Ligada" : "Desligada"}</span>
+          <button className="btn ghost" disabled={salvando} aria-pressed={ligada} onClick={() => void alternar()}>
+            {ligada ? "Desligar" : "Ligar"}
+          </button>
+        </div>
+      )}
+    </Card>
   );
 }

@@ -9,7 +9,7 @@ O sistema precisa de armazenamento relacional (usuários, tokens, sessões, mens
 
 ## Decisão
 
-Usar **PostgreSQL 16** com a extensão **pgvector** para tudo. Embeddings ficam na coluna `materiais_contexto.vetor_embedding vector(1536)` com índice HNSW (cosseno). ORM SQLAlchemy 2 (async) e migrations com Alembic. O checkpointer do LangGraph também usa este banco.
+Usar **PostgreSQL 16** com a extensão **pgvector** para tudo. Embeddings ficam na coluna `materiais_contexto.vetor_embedding vector(1024)` com índice HNSW (cosseno). A dimensão segue o modelo escolhido em ADR-005. ORM SQLAlchemy 2 (async) e migrations com Alembic. O checkpointer do LangGraph também usa este banco.
 
 ## Alternativas consideradas
 

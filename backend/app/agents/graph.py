@@ -58,7 +58,7 @@ def _rotear_por_erro(state: AgentState) -> str:
 
 def construir_grafo(checkpointer: Any | None = None) -> Any:
     """Monta e compila o grafo. ``checkpointer`` é opcional (ex.: PostgresSaver)."""
-    g: StateGraph = StateGraph(AgentState)
+    g: StateGraph[AgentState, Any, Any, Any] = StateGraph(AgentState)
 
     g.add_node(N_INTENCAO, classificar_intencao)
     g.add_node(N_AGENDAR, extrair_agendamento)

@@ -22,7 +22,9 @@ async def test_passo2_confirmacao_traduz(estado) -> None:
     llm = LLMStub(["Vamos falar da sua viagem."])
     hist = [Turno("agente", 'Aqui está o que eu disse: "..." Quer que eu mande a tradução?')]
     out = await transcrever_traduzir(
-        estado(mensagem_texto="sim", ultimo_audio_agente="Let's talk about your trip.", historico=hist),
+        estado(
+            mensagem_texto="sim", ultimo_audio_agente="Let's talk about your trip.", historico=hist
+        ),
         config(llm=llm),
     )
     assert "Vamos falar da sua viagem." in out["resposta_texto"]

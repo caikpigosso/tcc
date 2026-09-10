@@ -37,15 +37,21 @@ class UsuarioOut(BaseModel):
     idioma_alvo: str
     idioma_materno: str
     fuso_horario: str
+    preferencia_audio: bool
 
     model_config = {"from_attributes": True}
 
 
 class PerfilPatch(BaseModel):
+    """Campos do perfil que o aluno pode alterar; os omitidos ficam como estão."""
+
     nome: str | None = Field(default=None, min_length=2, max_length=150)
     idioma_alvo: str | None = None
     idioma_materno: str | None = None
     fuso_horario: str | None = None
+    preferencia_audio: bool | None = Field(
+        default=None, description="Receber as respostas do tutor em áudio (SPEC-RF01 §4)."
+    )
 
 
 class TokenProvedorIn(BaseModel):
