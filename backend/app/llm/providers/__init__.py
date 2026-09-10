@@ -6,7 +6,13 @@ from app.llm.providers.anthropic_provider import AnthropicProvider
 from app.llm.providers.deepseek_provider import DeepseekProvider
 from app.llm.providers.embeddings_provider import OpenaiEmbeddingProvider
 from app.llm.providers.local_embedding import LocalEmbeddingProvider
-from app.llm.providers.openai_provider import ChatCompletionsProvider, OpenaiProvider
+from app.llm.providers.openai_provider import (
+    TIMEOUT_VALIDACAO,
+    ChatCompletionsProvider,
+    ChaveInvalida,
+    OpenaiProvider,
+    redigir,
+)
 
 #: Instância única do provedor local — o modelo é caro de carregar e deve ser
 #: compartilhado por toda a aplicação (ver ``embedding_padrao`` e ``main.lifespan``).
@@ -40,12 +46,15 @@ def provedores_padrao() -> dict[str, LLMProvider]:
 
 
 __all__ = [
+    "TIMEOUT_VALIDACAO",
     "AnthropicProvider",
     "ChatCompletionsProvider",
+    "ChaveInvalida",
     "DeepseekProvider",
     "LocalEmbeddingProvider",
     "OpenaiEmbeddingProvider",
     "embedding_padrao",
     "OpenaiProvider",
     "provedores_padrao",
+    "redigir",
 ]

@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     scheduler_intervalo_segundos: int = Field(default=60, alias="SCHEDULER_INTERVALO_SEGUNDOS")
     fuso_padrao: str = Field(default="America/Campo_Grande", alias="FUSO_PADRAO")
 
+    # --- ciclo de vida da sessão de estudo ---------------------------------
+    # As quatro se afinam juntas: a janela define quando uma conversa nova começa,
+    # e as outras três decidem quando o sistema desiste de uma sessão parada.
+    sessao_janela_minutos: int = Field(default=30, alias="SESSAO_JANELA_MINUTOS")
+    sessao_sem_resposta_horas: int = Field(default=24, alias="SESSAO_SEM_RESPOSTA_HORAS")
+    sessao_atraso_maximo_horas: int = Field(default=24, alias="SESSAO_ATRASO_MAXIMO_HORAS")
+    scheduler_expiracao_intervalo_segundos: int = Field(
+        default=900, alias="SCHEDULER_EXPIRACAO_INTERVALO_SEGUNDOS"
+    )
+
     @field_validator(
         "cors_origins", "llm_preferencia_rapido", "llm_preferencia_forte", mode="before"
     )
@@ -83,6 +93,21 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [item.strip() for item in v.split(",") if item.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _atraso_maior_que_intervalo_de_disparo(self) -> Settings:
+        """O teto de atraso nunca pode ser menor que o intervalo do disparo.
+
+        Se fosse, o job de expiração marcaria como ``expirada`` justamente as
+        sessões que o disparo ainda ia atender no tique seguinte.
+        """
+        if self.sessao_atraso_maximo_horas * 3600 <= self.scheduler_intervalo_segundos:
+            raise ValueError(
+                "SESSAO_ATRASO_MAXIMO_HORAS precisa ser maior que "
+                "SCHEDULER_INTERVALO_SEGUNDOS, senão a expiração consome as "
+                "sessões que o disparo ainda atenderia."
+            )
+        return self
 
     @property
     def master_key(self) -> bytes:

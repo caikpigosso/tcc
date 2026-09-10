@@ -26,7 +26,7 @@ Status: 🔲 a fazer · 🔄 em andamento · ✅ concluído
 
 - ✅ API REST: auth, me, tokens, agendamentos, materiais, histórico
 - ✅ Frontend: Login, Cadastro, Dashboard, Tokens, Agendamentos, Materiais, Histórico
-- 🔲 Validar o token com uma chamada barata ao provedor antes de salvar (422 em falha)
+- ✅ Validar o token no provedor antes de salvar (422 se recusado, 502 se não deu para conferir)
 - 🔲 Fluxo completo verificado ponta a ponta: cadastrar token → usar na conversa
 
 ## Fase 3 — Áudio (RF01 áudio, RF03) ✅
@@ -47,7 +47,7 @@ Status: 🔲 a fazer · 🔄 em andamento · ✅ concluído
 - ✅ Preferência de áudio do aluno (§7) — coluna, API e controle no dashboard
 - ✅ Job de expiração de sessão ociosa (§8) e de pendente atrasada além do teto
 
-## Fase 5 — RAG (RF05) 🔄
+## Fase 5 — RAG (RF05) ✅
 
 - ✅ Crawler + limpeza de HTML
 - ✅ Provedor local de embeddings (`Qwen/Qwen3-Embedding-0.6B`, CPU) carregado no lifespan
@@ -55,15 +55,17 @@ Status: 🔲 a fazer · 🔄 em andamento · ✅ concluído
 - ✅ Nós `registrar_url` e `recuperar_contexto`
 - ✅ Respeitar `robots.txt` no crawler, com cache por host (SPEC-RF05 §2)
 - ✅ Confirmação imediata ao aluno, indexação em segundo plano (SPEC-RF05 §5)
-- 🔲 Avisar o aluno pelo WhatsApp quando uma URL falha (hoje só o dashboard mostra)
+- ✅ Avisar o aluno pelo WhatsApp quando uma URL falha, com o motivo real
+- ✅ Indexação durável: placeholder antes do trabalho, retomada e desistência
+- ✅ Limiar de similaridade calibrado com o modelo real (0,40 — ADR-005)
 - ✅ Busca vetorial validada contra Postgres 16 + pgvector 0.8.6 real (`make test-pg`)
 
 ## Fase 6 — Qualidade e defesa
 
-- 🔲 Cobertura de testes ≥ 80% no backend
+- ✅ Cobertura de testes ≥ 80% no backend (**88%** — `make coverage` falha abaixo disso)
 - ✅ Teste de integração com o grafo real (`test_integracao_grafo.py`)
-- 🔲 Observabilidade (LangSmith ou logs estruturados)
-- 🔲 Métricas de desempenho do aluno no dashboard
+- ✅ Observabilidade: log estruturado em JSON, correlação por turno e métricas
+- ✅ Métricas de desempenho do aluno no dashboard
 - 🔲 Documentação final para a banca
 
 ## Índices
@@ -83,18 +85,22 @@ porque pressupõe poucos valores distintos no filtro.
 
 ## Dívidas conhecidas
 
-- `variantes_telefone` casa `+55…`/`55…` e o nono dígito, mas não telefones
-  cadastrados com pontuação — normalizar na escrita, em `api/`.
+- Cobertura baixa onde o código toca o mundo externo e o teste de unidade não
+  alcança: `whatsapp/client.py` (52%), `main.py` (34%, quase todo o `lifespan`),
+  `db/session.py` (60%). São os trechos que só um teste de integração real
+  exercita — daí o item do número de teste da Meta continuar aberto.
+
+- Colunas que hoje são improvisadas no campo `titulo` de `materiais_contexto`:
+  `tentativas`, `motivo_erro` e `avisado_em`. Funciona, mas o rótulo é texto
+  sem restrição — as colunas próprias tornariam a desistência imune a rótulo
+  corrompido e o motivo consultável.
+- Persistir `categoria_correcao`: o runner já tem o valor em mãos e o descarta.
+  É o que destrava "onde eu erro mais" nas métricas.
 - `frontend`: `npm audit` reporta vulnerabilidades cujo conserto exige atualização
   breaking do Vite — decisão pendente.
-- Indexação de material não é durável: se o processo cair no meio, o trabalho some
-  em silêncio (o aluno já recebeu a confirmação). O `lifespan` drena as tarefas no
-  encerramento limpo, mas falta placeholder `processando` no caminho do WhatsApp e
-  um job que reprocesse material parado.
-- Constantes de tempo espalhadas que deveriam viver em `config.py` e ser afinadas
-  juntas: `JANELA_SESSAO` (30 min, `runner.py`), `JANELA_SEM_RESPOSTA` e
-  `ATRASO_MAXIMO_DISPARO` (24 h) e `INTERVALO_EXPIRACAO_SEGUNDOS` (15 min, `jobs.py`).
-  `ATRASO_MAXIMO_DISPARO` nunca pode ficar abaixo de `SCHEDULER_INTERVALO_SEGUNDOS`,
-  senão a expiração come sessões que o disparo ainda ia atender.
+- Constantes de tempo dos jobs de material (`MATERIAL_RETOMADA_MINUTOS`,
+  `MATERIAL_DESISTENCIA_HORAS`) ainda são de módulo; as de sessão já vivem em
+  `config.py`, com validador que impede a expiração de comer sessões que o
+  disparo ainda atenderia.
 - `voice_id` (voz preferida do tutor): `TTSProvider.synthesize` já aceita, mas nada
   passa o valor — a coluna só vale a pena junto com o consumidor em `whatsapp/client.py`.

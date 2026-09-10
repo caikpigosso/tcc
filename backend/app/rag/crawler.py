@@ -48,7 +48,24 @@ class PaginaLimpa:
 
 
 class CrawlerError(Exception):
-    """URL inacessível, não-HTML ou grande demais."""
+    """Falha ao obter a página. As subclasses dizem o motivo.
+
+    Quem só quer saber que deu errado captura esta; quem precisa explicar ao
+    aluno o que houve usa ``isinstance`` sobre as subclasses, em vez de ler a
+    mensagem de erro (que muda ao ser reescrita).
+    """
+
+
+class PaginaInacessivel(CrawlerError):
+    """Erro de rede, timeout ou resposta HTTP >= 400."""
+
+
+class ConteudoNaoHTML(CrawlerError):
+    """O recurso existe, mas não é uma página HTML (PDF, imagem, JSON…)."""
+
+
+class PaginaGrandeDemais(CrawlerError):
+    """A página passa do limite de download."""
 
 
 class RobotsBloqueado(CrawlerError):
@@ -84,14 +101,14 @@ async def fetch_clean(
         try:
             resp = await client.get(url)
         except httpx.HTTPError as exc:
-            raise CrawlerError(f"Falha ao acessar {url}: {exc}") from exc
+            raise PaginaInacessivel(f"Falha ao acessar {url}: {exc}") from exc
     if resp.status_code >= 400:
-        raise CrawlerError(f"HTTP {resp.status_code} em {url}")
+        raise PaginaInacessivel(f"HTTP {resp.status_code} em {url}")
     ctype = resp.headers.get("content-type", "")
     if "text/html" not in ctype:
-        raise CrawlerError(f"Conteúdo não-HTML ({ctype}).")
+        raise ConteudoNaoHTML(f"Conteúdo não-HTML ({ctype}).")
     if len(resp.content) > _MAX_BYTES:
-        raise CrawlerError("Página maior que 2 MB.")
+        raise PaginaGrandeDemais("Página maior que 2 MB.")
     return limpar_html(url, resp.text)
 
 

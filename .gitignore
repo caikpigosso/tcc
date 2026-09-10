@@ -42,6 +42,10 @@ frontend/dist/
 frontend/.vite/
 # arquivos temporários que o Vite gera ao carregar o config
 frontend/vite.config.ts.timestamp-*
+
+# capturas de tela de inspeção manual da interface
+.playwright-mcp/
+*.playwright.png
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

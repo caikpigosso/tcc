@@ -18,6 +18,7 @@ from app.llm.base import (
     RespostaLLM,
     TipoEmbedding,
 )
+from app.observabilidade import registrar_llm_no_turno
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ class LLMRouter:
             raise SemProvedorDisponivel(f"Nenhum provedor com chave para o perfil '{perfil}'.")
 
         ultimo_erro: LLMError | None = None
-        for nome in candidatos:
+        for posicao, nome in enumerate(candidatos):
             prov = self._provedores[nome]
             try:
                 resposta = await prov.complete(
@@ -78,6 +79,13 @@ class LLMRouter:
                     json_mode=json_mode,
                     temperatura=temperatura,
                     max_tokens=max_tokens,
+                )
+                # Anota quem respondeu e a que custo. Fora de um turno é no-op.
+                registrar_llm_no_turno(
+                    provedor=nome,
+                    tokens_entrada=resposta.tokens_entrada,
+                    tokens_saida=resposta.tokens_saida,
+                    fallback=posicao > 0,
                 )
                 return resposta
             except LLMError as exc:

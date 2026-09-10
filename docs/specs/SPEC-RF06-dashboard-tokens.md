@@ -16,7 +16,7 @@ O aluno traz as próprias chaves (BYOK). O sistema as guarda de forma que um vaz
 4. Ao salvar token: cifrar com AES-256-GCM (chave mestra do servidor + nonce aleatório de 12 bytes por registro), armazenar `nonce || ciphertext || tag` em base64 na coluna correspondente. Salvar também `ultimos4` (últimos 4 caracteres) para exibição.
 5. `GET /tokens` devolve apenas `{provedor, ativo, ultimos4, atualizado_em}`. **Nunca** o valor.
 6. Atualizar = sobrescrever. Não há "ver token". Há "remover" (seta NULL).
-7. Antes de salvar, o backend faz uma chamada de validação barata ao provedor (ex.: listar modelos). Falha → 422 com mensagem clara, token não é salvo.
+7. Antes de salvar, o backend faz uma chamada de validação barata ao provedor (ex.: listar modelos). O provedor **recusar** a chave (401/403) → 422 com mensagem clara, token não é salvo. A validação **não concluir** (timeout, rede, 5xx) → 502, token também não é salvo: responder 422 acusaria de errada uma chave que pode estar correta, e salvar sem conferir daria um "salvo com sucesso" que só falharia depois, no meio de uma aula.
 8. Descriptografia acontece somente em `llm/router.py` e `voice/*`, no momento da chamada, e o valor nunca é logado nem cacheado.
 9. Rotação da chave mestra: script `scripts/rotate_master_key.py` (fase 6) re-cifra todas as linhas.
 
@@ -44,6 +44,7 @@ Login, Cadastro, Dashboard (resumo), Tokens de API, Agendamentos, Materiais, His
 
 - [ ] Salvar token válido → 200; `GET /tokens` mostra `ativo=true` e `ultimos4`.
 - [ ] Salvar token inválido → 422; nada persistido.
+- [ ] Provedor fora do ar durante a validação → 502; nada persistido.
 - [ ] Dump do banco não contém nenhum token em claro (teste procura pelo valor).
 - [ ] Rota protegida sem JWT → 401; com JWT expirado → 401.
 - [ ] Senha nunca aparece em resposta nem em log.
@@ -57,7 +58,7 @@ Login, Cadastro, Dashboard (resumo), Tokens de API, Agendamentos, Materiais, His
 | T06.3 | Ciphertext adulterado | `decrypt` lança erro (tag) | `test_crypto.py` |
 | T06.4 | Hash + verificação de senha | ok / senha errada falha | `test_auth.py` |
 | T06.5 | JWT válido / expirado / assinatura errada | ok / 401 / 401 | `test_auth.py` |
-| T06.6 | `PUT /tokens/openai` com validador stub OK | 200, banco tem ciphertext ≠ token | `test_api_tokens.py` |
+| T06.6 | `PUT /tokens/openai` com validador stub OK | 200, banco tem ciphertext ≠ token | `test_tokens_api.py` |
 
 ## Fora de escopo
 

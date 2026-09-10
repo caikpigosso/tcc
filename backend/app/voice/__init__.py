@@ -8,7 +8,13 @@ quem chama, e nunca são persistidas nem registradas em log.
 from collections.abc import Mapping, Sequence
 
 from app.voice.base import STTProvider, TTSProvider, VoiceError
-from app.voice.stt import ElevenLabsSTT, FishAudioSTT
+from app.voice.stt import (
+    ChaveVozInvalida,
+    ElevenLabsSTT,
+    FishAudioSTT,
+    validar_chave_elevenlabs,
+    validar_chave_fishaudio,
+)
 from app.voice.tts import ElevenLabsTTS, FishAudioTTS
 
 #: Ordem de preferência quando o aluno cadastrou mais de uma chave de voz.
@@ -53,6 +59,7 @@ def selecionar_tts(
 
 __all__ = [
     "PROVEDORES_VOZ",
+    "ChaveVozInvalida",
     "ElevenLabsSTT",
     "ElevenLabsTTS",
     "FishAudioSTT",
@@ -62,4 +69,6 @@ __all__ = [
     "VoiceError",
     "selecionar_stt",
     "selecionar_tts",
+    "validar_chave_elevenlabs",
+    "validar_chave_fishaudio",
 ]

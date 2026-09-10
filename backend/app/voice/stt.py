@@ -17,10 +17,23 @@ from app.voice.base import VoiceError
 # segundos, enquanto a conexão em si deve falhar rápido.
 TIMEOUT_PADRAO = httpx.Timeout(120.0, connect=10.0)
 
+# Conferir uma credencial é uma consulta de metadados, não uma geração: o aluno
+# está parado na frente do formulário do dashboard esperando a resposta. Timeout
+# curto de propósito — bem menor que o TIMEOUT_PADRAO da síntese/transcrição.
+TIMEOUT_VALIDACAO = httpx.Timeout(5.0, connect=3.0)
+
 ELEVENLABS_STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
 ELEVENLABS_STT_MODELO = "scribe_v1"
 
 FISHAUDIO_STT_URL = "https://api.fish.audio/v1/asr"
+
+# Endpoints só de metadados, usados exclusivamente para conferir a chave do aluno
+# antes de salvá-la (RF06). Nenhum dos dois gera áudio nem consome crédito.
+ELEVENLABS_CREDENCIAL_URL = "https://api.elevenlabs.io/v1/user"
+FISHAUDIO_CREDENCIAL_URL = "https://api.fish.audio/wallet/self/api-credit"
+
+# Status em que o provedor diz, sem ambiguidade, que a credencial não serve.
+STATUS_CHAVE_RECUSADA = frozenset({401, 403})
 
 # Quanto do corpo de erro do provedor entra na mensagem de VoiceError.
 LIMITE_CORPO_ERRO = 200
@@ -116,11 +129,16 @@ def detalhe_do_erro(resp: httpx.Response) -> str:
     return ""
 
 
-def erro_http(nome: str, resp: httpx.Response, api_key: str, acao: str) -> VoiceError:
-    """Converte uma resposta HTTP >= 400 em ``VoiceError`` sem vazar a chave."""
+def mensagem_http(resp: httpx.Response, api_key: str, acao: str) -> str:
+    """Texto de uma falha HTTP, já sem qualquer eco da chave do aluno."""
     detalhe = _sanitizar(detalhe_do_erro(resp), api_key)
     sufixo = f": {detalhe}" if detalhe else "."
-    return VoiceError(nome, f"HTTP {resp.status_code} ao {acao}{sufixo}")
+    return f"HTTP {resp.status_code} ao {acao}{sufixo}"
+
+
+def erro_http(nome: str, resp: httpx.Response, api_key: str, acao: str) -> VoiceError:
+    """Converte uma resposta HTTP >= 400 em ``VoiceError`` sem vazar a chave."""
+    return VoiceError(nome, mensagem_http(resp, api_key, acao))
 
 
 def erro_de_rede(nome: str, exc: httpx.HTTPError, acao: str) -> VoiceError:
@@ -132,6 +150,94 @@ def erro_de_rede(nome: str, exc: httpx.HTTPError, acao: str) -> VoiceError:
     if isinstance(exc, httpx.TimeoutException):
         return VoiceError(nome, f"Tempo esgotado ao {acao} ({type(exc).__name__}).")
     return VoiceError(nome, f"Falha de rede ao {acao} ({type(exc).__name__}).")
+
+
+# ---------------------------------------------------------- conferir credencial
+class ChaveVozInvalida(VoiceError):
+    """O provedor de voz **recusou** a credencial (HTTP 401/403).
+
+    Subclasse de :class:`VoiceError` de propósito: quem só precisa saber que o
+    provedor falhou continua funcionando sem mudança. Quem precisa separar "a chave
+    do aluno está errada" de "o provedor não respondeu" — a rota
+    ``PUT /tokens/{provedor}`` — captura esta subclasse antes da base.
+    """
+
+
+def cabecalhos_elevenlabs(api_key: str) -> dict[str, str]:
+    """Autenticação da ElevenLabs: chave crua no header ``xi-api-key``."""
+    return {"xi-api-key": api_key}
+
+
+def cabecalhos_fishaudio(api_key: str) -> dict[str, str]:
+    """Autenticação da Fish Audio: ``Authorization: Bearer``."""
+    return {"Authorization": f"Bearer {api_key}"}
+
+
+async def conferir_credencial(
+    nome: str,
+    url: str,
+    cabecalhos: dict[str, str],
+    *,
+    api_key: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+    timeout: httpx.Timeout | float = TIMEOUT_VALIDACAO,
+) -> None:
+    """Confere ``api_key`` com um ``GET`` de metadados; não devolve nada em caso de sucesso.
+
+    Três desfechos, porque a API REST reage diferente a cada um:
+
+    - **chave aceita** — retorna em silêncio;
+    - **chave recusada** (401/403) — levanta :class:`ChaveVozInvalida`; o problema é
+      do aluno e ele consegue corrigir;
+    - **inconclusivo** (timeout, falha de rede, 5xx, 429…) — levanta
+      :class:`VoiceError`. Não dá para acusar a chave: o provedor é que não respondeu.
+    """
+    if not api_key.strip():
+        raise ChaveVozInvalida(nome, "Chave vazia: nada a conferir.")
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as cliente:
+            resp = await cliente.get(url, headers=cabecalhos)
+    except httpx.HTTPError as exc:
+        raise erro_de_rede(nome, exc, "conferir a chave") from exc
+
+    if resp.status_code < 400:
+        return
+    mensagem = mensagem_http(resp, api_key, "conferir a chave")
+    if resp.status_code in STATUS_CHAVE_RECUSADA:
+        raise ChaveVozInvalida(nome, mensagem)
+    raise VoiceError(nome, mensagem)
+
+
+async def validar_chave_elevenlabs(
+    api_key: str, *, transport: httpx.AsyncBaseTransport | None = None
+) -> None:
+    """Confere a chave da ElevenLabs em ``GET /v1/user`` (só metadados da conta)."""
+    await conferir_credencial(
+        "elevenlabs",
+        ELEVENLABS_CREDENCIAL_URL,
+        cabecalhos_elevenlabs(api_key),
+        api_key=api_key,
+        transport=transport,
+    )
+
+
+async def validar_chave_fishaudio(
+    api_key: str, *, transport: httpx.AsyncBaseTransport | None = None
+) -> None:
+    """Confere a chave da Fish Audio em ``GET /wallet/self/api-credit`` (saldo da conta).
+
+    A Fish Audio não publica um endpoint dedicado a "validar credencial"; o de saldo
+    é o mais leve que exige autenticação e devolve 401 para chave ruim (ver
+    ``AGENTS.md`` deste pacote).
+    """
+    await conferir_credencial(
+        "fishaudio",
+        FISHAUDIO_CREDENCIAL_URL,
+        cabecalhos_fishaudio(api_key),
+        api_key=api_key,
+        transport=transport,
+    )
 
 
 def _texto_transcrito(nome: str, resp: httpx.Response) -> str:
@@ -193,6 +299,10 @@ class ElevenLabsSTT(_STTBase):
         super().__init__(transport=transport, timeout=timeout)
         self._modelo = modelo
 
+    async def validar_chave(self, api_key: str) -> None:
+        """Confere a chave sem gastar cota (ver :func:`validar_chave_elevenlabs`)."""
+        await validar_chave_elevenlabs(api_key, transport=self._transport)
+
     async def transcribe(self, audio: bytes, mime: str, *, language: str, api_key: str) -> str:
         """Transcreve ``audio`` (formato indicado por ``mime``) para texto."""
         self._validar_audio(audio)
@@ -207,7 +317,7 @@ class ElevenLabsSTT(_STTBase):
             async with self._cliente() as cliente:
                 resp = await cliente.post(
                     ELEVENLABS_STT_URL,
-                    headers={"xi-api-key": api_key},
+                    headers=cabecalhos_elevenlabs(api_key),
                     data=formulario,
                     files={"file": self._parte_de_arquivo(audio, mime)},
                 )
@@ -224,6 +334,10 @@ class FishAudioSTT(_STTBase):
 
     nome = "fishaudio"
 
+    async def validar_chave(self, api_key: str) -> None:
+        """Confere a chave sem gastar crédito (ver :func:`validar_chave_fishaudio`)."""
+        await validar_chave_fishaudio(api_key, transport=self._transport)
+
     async def transcribe(self, audio: bytes, mime: str, *, language: str, api_key: str) -> str:
         """Transcreve ``audio`` (formato indicado por ``mime``) para texto."""
         self._validar_audio(audio)
@@ -238,7 +352,7 @@ class FishAudioSTT(_STTBase):
             async with self._cliente() as cliente:
                 resp = await cliente.post(
                     FISHAUDIO_STT_URL,
-                    headers={"Authorization": f"Bearer {api_key}"},
+                    headers=cabecalhos_fishaudio(api_key),
                     data=formulario,
                     files={"audio": self._parte_de_arquivo(audio, mime)},
                 )

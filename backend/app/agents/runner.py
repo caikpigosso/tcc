@@ -48,6 +48,7 @@ from app.db import (
 )
 from app.llm.base import EmbeddingProvider, LLMProvider
 from app.llm.router import LLMRouter, SemProvedorDisponivel
+from app.observabilidade import medir_turno
 
 log = logging.getLogger(__name__)
 
@@ -383,25 +384,34 @@ async def processar_turno(
         embedding=svc.embedding,
     )
 
-    respostas, agendamento, encerrou = await _executar_grafo(
-        roteador,
-        svc,
-        estado_inicial(
-            usuario_id=usuario.id,
-            sessao_id=sessao.id,
-            idioma_alvo=usuario.idioma_alvo,
-            idioma_materno=usuario.idioma_materno,
-            mensagem_texto=texto,
-            mensagem_era_audio=era_audio,
-            modo=modo,
-            historico=historico,
-            ultimo_audio_agente=ultimo_audio,
-            # Preferência salva pelo aluno no painel: o nó `gerar_resposta` a
-            # combina com `mensagem_era_audio` (SPEC-RF01 §4) e é ela, sozinha,
-            # que decide o formato da sessão proativa (RF04 §7).
-            preferencia_audio=usuario.preferencia_audio,
-        ),
-    )
+    # O turno inteiro sai como um evento só no log: duração, provedor que
+    # respondeu, se houve fallback, tokens e o formato da resposta. Nada do
+    # conteúdo da conversa entra aí.
+    with medir_turno(usuario_id=usuario.id, sessao_id=sessao.id, modo=modo) as metricas:
+        respostas, agendamento, encerrou = await _executar_grafo(
+            roteador,
+            svc,
+            estado_inicial(
+                usuario_id=usuario.id,
+                sessao_id=sessao.id,
+                idioma_alvo=usuario.idioma_alvo,
+                idioma_materno=usuario.idioma_materno,
+                mensagem_texto=texto,
+                mensagem_era_audio=era_audio,
+                modo=modo,
+                historico=historico,
+                ultimo_audio_agente=ultimo_audio,
+                # Preferência salva pelo aluno no painel: o nó `gerar_resposta` a
+                # combina com `mensagem_era_audio` (SPEC-RF01 §4) e é ela, sozinha,
+                # que decide o formato da sessão proativa (RF04 §7).
+                preferencia_audio=usuario.preferencia_audio,
+            ),
+        )
+        metricas.registrar_saida(
+            respostas=len(respostas),
+            houve_correcao=any(r.tipo == "correcao" for r in respostas),
+            em_audio=any(r.tipo == "audio" for r in respostas),
+        )
 
     _persistir_agendamento(session, usuario, agendamento)
 

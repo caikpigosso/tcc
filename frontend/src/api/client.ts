@@ -1,7 +1,7 @@
 /** Cliente HTTP único: injeta JWT, trata erros e 401. */
 
 import type {
-  LoginIn, MaterialOut, MensagemOut, Provedor, RegistroIn, ResumoOut,
+  LoginIn, MaterialOut, MensagemOut, MetricasOut, Provedor, RegistroIn, ResumoOut,
   SessaoIn, SessaoOut, TokenOut, TokenProvedorOut, UsuarioOut,
 } from "./types";
 
@@ -64,4 +64,5 @@ export const api = {
   // histórico / resumo
   historico: (sessaoId: string) => request<MensagemOut[]>("GET", `/historico?sessao_id=${encodeURIComponent(sessaoId)}`),
   resumo: () => request<ResumoOut>("GET", "/dashboard/resumo"),
+  metricas: (dias: number) => request<MetricasOut>("GET", `/dashboard/metricas?dias=${dias}`),
 };

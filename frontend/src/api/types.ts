@@ -75,3 +75,48 @@ export interface ResumoOut {
   materiais_cadastrados: number;
   proxima_sessao: SessaoOut | null;
 }
+
+/** Um dia do calendário do aluno. A série vem sem buracos: dia parado vem zerado. */
+export interface PontoDiarioOut {
+  dia: string;
+  mensagens_aluno: number;
+  /** Subconjunto de mensagens_aluno enviado como áudio. */
+  audios_aluno: number;
+  correcoes: number;
+}
+
+/** Correções a cada 100 mensagens do aluno. Nula quando a amostra é pequena demais. */
+export interface TaxaCorrecaoOut {
+  inicio: string;
+  fim: string;
+  mensagens_aluno: number;
+  correcoes: number;
+  taxa_por_100: number | null;
+  amostra_suficiente: boolean;
+}
+
+/** Primeira metade da janela contra a segunda. Variação negativa é melhora. */
+export interface TendenciaOut {
+  anterior: TaxaCorrecaoOut;
+  recente: TaxaCorrecaoOut;
+  variacao_por_100: number | null;
+  amostra_suficiente: boolean;
+}
+
+export interface MetricasOut {
+  inicio: string;
+  fim: string;
+  dias: number;
+  fuso_horario: string;
+  amostra_minima: number;
+  mensagens_aluno: number;
+  audios_aluno: number;
+  correcoes: number;
+  proporcao_audio: number | null;
+  dias_ativos: number;
+  sequencia_atual: number;
+  melhor_sequencia: number;
+  taxa_correcao: TaxaCorrecaoOut;
+  tendencia: TendenciaOut;
+  serie: PontoDiarioOut[];
+}

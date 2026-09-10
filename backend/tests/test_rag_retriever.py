@@ -204,7 +204,7 @@ async def materiais(sessoes, usuario_id: str) -> list[MaterialContexto]:  # noqa
 # ------------------------------------------------------- conversão e contrato
 def test_similaridade_e_o_complemento_da_distancia() -> None:
     assert similaridade_de_distancia(0.0) == 1.0  # vetores idênticos
-    assert similaridade_de_distancia(0.25) == 0.75  # exatamente o limiar
+    assert similaridade_de_distancia(0.25) == 0.75  # complemento exato
     assert similaridade_de_distancia(1.0) == 0.0  # ortogonais
     assert similaridade_de_distancia(2.0) == -1.0  # opostos
 
@@ -361,8 +361,15 @@ async def test_busca_escopa_por_usuario_e_respeita_k() -> None:
 
 
 async def test_limiar_descarta_trecho_fraco() -> None:
-    """distância 0,20 → similaridade 0,80 (passa); 0,40 → 0,60 (descartado)."""
-    espia = SessaoEspia([("forte", 0.20), ("no limiar", 1 - LIMIAR_SIMILARIDADE), ("fraco", 0.40)])
+    """O corte é por similaridade, e o banco devolve distância.
+
+    As distâncias saem do próprio ``LIMIAR_SIMILARIDADE`` para o teste continuar
+    valendo quando ele for recalibrado (a escala depende do modelo — ADR-005).
+    """
+    no_limiar = 1 - LIMIAR_SIMILARIDADE  # exatamente no corte: entra
+    forte = no_limiar / 2  # mais perto: entra
+    fraco = (1 + no_limiar) / 2  # mais longe que o corte: sai
+    espia = SessaoEspia([("forte", forte), ("no limiar", no_limiar), ("fraco", fraco)])
     servico = RAGService(roteador(EmbeddingStub()), espia)  # type: ignore[arg-type]
 
     assert await servico.buscar("u-1", "consulta") == ["forte", "no limiar"]

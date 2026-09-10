@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
@@ -107,3 +107,69 @@ class ResumoOut(BaseModel):
     correcoes_semana: int
     materiais_cadastrados: int
     proxima_sessao: SessaoOut | None
+
+
+class PontoDiarioOut(BaseModel):
+    """Um dia do calendário **do aluno** na série de prática.
+
+    A série vem preenchida de ponta a ponta: dias sem prática aparecem zerados,
+    para o gráfico não precisar inventar buracos.
+    """
+
+    dia: date
+    mensagens_aluno: int
+    audios_aluno: int = Field(description="Subconjunto de mensagens_aluno enviado como áudio.")
+    correcoes: int
+
+
+class TaxaCorrecaoOut(BaseModel):
+    """Correções recebidas a cada 100 mensagens do aluno num intervalo.
+
+    Contagem bruta de correções não mede progresso: quem conversa mais é
+    corrigido mais. Normalizar pelo volume é o que torna dois períodos
+    comparáveis. Quando o intervalo tem menos de ``amostra_minima`` mensagens,
+    ``taxa_por_100`` vem nula — três mensagens e uma correção não são "33%",
+    são ruído.
+    """
+
+    inicio: date
+    fim: date
+    mensagens_aluno: int
+    correcoes: int
+    taxa_por_100: float | None
+    amostra_suficiente: bool
+
+
+class TendenciaOut(BaseModel):
+    """Primeira metade da janela contra a segunda: o aluno está sendo menos corrigido?
+
+    ``variacao_por_100`` é ``recente - anterior``; **negativo é melhora**. Só é
+    calculada quando as duas metades têm amostra suficiente.
+    """
+
+    anterior: TaxaCorrecaoOut
+    recente: TaxaCorrecaoOut
+    variacao_por_100: float | None
+    amostra_suficiente: bool
+
+
+class MetricasOut(BaseModel):
+    """Métricas de desempenho do aluno, prontas para desenhar."""
+
+    inicio: date
+    fim: date
+    dias: int
+    fuso_horario: str = Field(description="Fuso usado para cortar os dias da série.")
+    amostra_minima: int = Field(
+        description="Mensagens do aluno exigidas para um período render taxa."
+    )
+    mensagens_aluno: int
+    audios_aluno: int
+    correcoes: int
+    proporcao_audio: float | None = Field(description="0 a 1; nulo sem mensagens na janela.")
+    dias_ativos: int
+    sequencia_atual: int
+    melhor_sequencia: int
+    taxa_correcao: TaxaCorrecaoOut
+    tendencia: TendenciaOut
+    serie: list[PontoDiarioOut]

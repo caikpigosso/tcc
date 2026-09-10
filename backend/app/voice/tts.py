@@ -14,7 +14,17 @@ from __future__ import annotations
 import httpx
 
 from app.voice.base import VoiceError
-from app.voice.stt import TIMEOUT_PADRAO, erro_de_rede, erro_http, idioma_base, tipo_base
+from app.voice.stt import (
+    TIMEOUT_PADRAO,
+    cabecalhos_elevenlabs,
+    cabecalhos_fishaudio,
+    erro_de_rede,
+    erro_http,
+    idioma_base,
+    tipo_base,
+    validar_chave_elevenlabs,
+    validar_chave_fishaudio,
+)
 
 # --------------------------------------------------------------------- ajustes
 ELEVENLABS_TTS_URL_BASE = "https://api.elevenlabs.io/v1/text-to-speech"
@@ -109,6 +119,10 @@ class ElevenLabsTTS(_TTSBase):
         self._voz_padrao = voz_padrao
         self._formato = formato
 
+    async def validar_chave(self, api_key: str) -> None:
+        """Confere a chave sem gastar cota (ver :func:`validar_chave_elevenlabs`)."""
+        await validar_chave_elevenlabs(api_key, transport=self._transport)
+
     async def synthesize(
         self, text: str, *, language: str, api_key: str, voice_id: str | None = None
     ) -> tuple[bytes, str]:
@@ -128,7 +142,7 @@ class ElevenLabsTTS(_TTSBase):
             async with self._cliente() as cliente:
                 resp = await cliente.post(
                     f"{ELEVENLABS_TTS_URL_BASE}/{voz}",
-                    headers={"xi-api-key": api_key, "accept": mime},
+                    headers={**cabecalhos_elevenlabs(api_key), "accept": mime},
                     params={"output_format": self._formato},
                     json=corpo,
                 )
@@ -159,6 +173,10 @@ class FishAudioTTS(_TTSBase):
         self._voz_padrao = voz_padrao
         self._formato = formato
 
+    async def validar_chave(self, api_key: str) -> None:
+        """Confere a chave sem gastar crédito (ver :func:`validar_chave_fishaudio`)."""
+        await validar_chave_fishaudio(api_key, transport=self._transport)
+
     async def synthesize(
         self, text: str, *, language: str, api_key: str, voice_id: str | None = None
     ) -> tuple[bytes, str]:
@@ -176,7 +194,7 @@ class FishAudioTTS(_TTSBase):
                 resp = await cliente.post(
                     FISHAUDIO_TTS_URL,
                     headers={
-                        "Authorization": f"Bearer {api_key}",
+                        **cabecalhos_fishaudio(api_key),
                         "model": self._modelo,
                         "accept": mime,
                     },

@@ -18,10 +18,33 @@ from app.api.schemas import MaterialIn, MaterialOut
 from app.auth.deps import CurrentUser
 from app.db import MaterialContexto, StatusMaterial, get_session
 from app.rag import criar_rag_do_usuario
+from app.rag.retriever import descricao_do_rotulo, rotulo_processando
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/materiais", tags=["materiais"])
+
+
+def _texto_status(status: object) -> str:
+    """Valor do enum de status, venha ele como membro ou já como string.
+
+    A listagem agrega com ``max(status)``, e aí o SQLite devolve a string crua
+    enquanto o PostgreSQL devolve o membro do enum.
+    """
+    return str(getattr(status, "value", status))
+
+
+def _titulo_visivel(status: object, titulo: str | None) -> str | None:
+    """Título para o dashboard.
+
+    Material ``processado`` tem em ``titulo`` o título real da página. Nos demais
+    a coluna guarda o rótulo de controle do pipeline (``processando:2``,
+    ``erro:nao_html``), que não é para olho humano: vira a descrição da falha, ou
+    ``None`` quando não há o que dizer além do próprio status.
+    """
+    if _texto_status(status) == StatusMaterial.PROCESSADO.value:
+        return titulo
+    return descricao_do_rotulo(titulo)
 
 
 async def processar_material(usuario_id: str, url: str) -> None:
@@ -62,7 +85,9 @@ async def listar(
     )
     linhas = (await session.execute(stmt)).all()
     return [
-        MaterialOut(url_origem=u, titulo=t, status=str(getattr(s, "value", s)), criado_em=c)
+        MaterialOut(
+            url_origem=u, titulo=_titulo_visivel(s, t), status=_texto_status(s), criado_em=c
+        )
         for u, t, s, c in linhas
     ]
 
@@ -79,6 +104,12 @@ async def adicionar(
     Reenviar uma URL já cadastrada a reprocessa: as linhas antigas saem antes do
     novo placeholder, tanto para não violar a ``UniqueConstraint(usuario_id,
     url_origem, chunk_indice)`` quanto para a URL nunca ficar com dois estados.
+
+    O placeholder nasce com o rótulo de controle ``processando:0`` — nenhuma
+    retomada ainda. É esse rótulo que o job do scheduler troca (por
+    ``processando:1``, ``processando:2``…) para reservar o material antes de
+    reprocessá-lo, e ele precisa ter o mesmo formato venha a URL da API ou do
+    WhatsApp.
     """
     await session.execute(
         delete(MaterialContexto).where(
@@ -89,6 +120,7 @@ async def adicionar(
     material = MaterialContexto(
         usuario_id=usuario.id,
         url_origem=dados.url,
+        titulo=rotulo_processando(),
         chunk_indice=0,
         conteudo_extraido="",
         status=StatusMaterial.PROCESSANDO,
@@ -99,7 +131,7 @@ async def adicionar(
     tarefas.add_task(processar_material, usuario.id, dados.url)
     return MaterialOut(
         url_origem=material.url_origem,
-        titulo=material.titulo,
+        titulo=_titulo_visivel(material.status, material.titulo),
         status=material.status.value,
         criado_em=material.criado_em,
     )

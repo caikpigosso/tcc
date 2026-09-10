@@ -1,7 +1,10 @@
 """RAG: crawler, chunking, embeddings e busca vetorial."""
 
 from app.rag.crawler import (
+    ConteudoNaoHTML,
     CrawlerError,
+    PaginaGrandeDemais,
+    PaginaInacessivel,
     PaginaLimpa,
     RobotsBloqueado,
     fetch_clean,
@@ -21,7 +24,10 @@ from app.rag.retriever import (
 __all__ = [
     "K_PADRAO",
     "LIMIAR_SIMILARIDADE",
+    "ConteudoNaoHTML",
     "CrawlerError",
+    "PaginaGrandeDemais",
+    "PaginaInacessivel",
     "PaginaLimpa",
     "RAGService",
     "RobotsBloqueado",

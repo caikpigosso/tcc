@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.runner import ChavesAluno, ServicosTurno, carregar_chaves, processar_turno
 from app.config import get_settings
 from app.db import SessionLocal, Usuario
+from app.observabilidade import escopo_correlacao
 from app.voice import STTProvider, TTSProvider, VoiceError, selecionar_stt
 from app.whatsapp.client import ClienteMensagens, WhatsAppClient, enviar_respostas
 
@@ -221,16 +222,21 @@ async def processar_evento(evento: EventoMensagem, deps: DependenciasWebhook) ->
 
     Nenhuma exceção escapa: a Meta já recebeu o 200 e um erro aqui não pode
     derrubar o worker.
+
+    Abre o próprio escopo de correlação: um POST da Meta pode trazer várias
+    mensagens, e cada turno precisa do seu identificador para os eventos não se
+    misturarem no log.
     """
-    try:
-        async with deps.abrir_sessao() as session:
-            usuario = await usuario_por_telefone(session, evento.telefone)
-            if usuario is None:
-                log.info("Mensagem de telefone não cadastrado; ignorada.")
-                return
-            await _atender(session, usuario, evento, deps)
-    except Exception:
-        log.exception("Falha ao processar evento do WhatsApp.")
+    with escopo_correlacao():
+        try:
+            async with deps.abrir_sessao() as session:
+                usuario = await usuario_por_telefone(session, evento.telefone)
+                if usuario is None:
+                    log.info("Mensagem de telefone não cadastrado; ignorada.")
+                    return
+                await _atender(session, usuario, evento, deps)
+        except Exception:
+            log.exception("Falha ao processar evento do WhatsApp.")
 
 
 async def _atender(

@@ -10,14 +10,18 @@ Também não existe modo JSON nativo — ele é emulado por instrução + extra�
 from __future__ import annotations
 
 import json
-import re
 from typing import Any, Final
 
 import httpx
 
 from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM
+from app.llm.providers.openai_provider import conferir_credencial, detalhe_do_erro
 
 URL_ANTHROPIC: Final = "https://api.anthropic.com/v1/messages"
+
+#: Listagem de modelos: só metadados, sem consumir cota de geração. É o que o
+#: dashboard usa para conferir a chave do aluno antes de salvá-la.
+URL_MODELOS_ANTHROPIC: Final = "https://api.anthropic.com/v1/models"
 
 #: Versão da API exigida em todo request (header obrigatório).
 VERSAO_API: Final = "2023-06-01"
@@ -32,23 +36,11 @@ MODELOS_ANTHROPIC: Final[dict[str, str]] = {
 #: Timeout total da chamada HTTP, em segundos.
 TIMEOUT_PADRAO: Final = 60.0
 
-#: Tamanho máximo do detalhe de erro repassado ao roteador.
-LIMITE_DETALHE: Final = 200
-
 #: Instrução acrescentada ao prompt de sistema quando ``json_mode=True``.
 INSTRUCAO_JSON: Final = (
     "Responda exclusivamente com um único objeto JSON válido, "
     "sem texto antes ou depois e sem cercas de código."
 )
-
-#: Formato aproximado de chaves de API (``sk-ant-...``), redigido de mensagens de erro.
-_SEGREDO = re.compile(r"sk-[A-Za-z0-9_-]{8,}")
-
-
-def _redigir(texto: str, api_key: str) -> str:
-    """Remove a chave do aluno (e qualquer coisa com cara de chave) de um texto."""
-    limpo = texto.replace(api_key, "***") if api_key else texto
-    return _SEGREDO.sub("***", limpo)
 
 
 def _inteiro(valor: object) -> int:
@@ -100,6 +92,7 @@ class AnthropicProvider:
 
     nome: str = "anthropic"
     url: str = URL_ANTHROPIC
+    url_modelos: str = URL_MODELOS_ANTHROPIC
     modelos: dict[str, str] = MODELOS_ANTHROPIC
 
     def __init__(
@@ -113,6 +106,22 @@ class AnthropicProvider:
         self._timeout = timeout
 
     # ------------------------------------------------------------------ público
+    async def validar_chave(self, api_key: str) -> None:
+        """Confere a chave do aluno em ``GET /v1/models`` (RF06, SPEC-RF06 §7).
+
+        Mesmos cabeçalhos da geração (``x-api-key`` + ``anthropic-version``), só que
+        num endpoint de metadados: nenhum token de geração é gasto. Retorna em
+        silêncio quando a chave serve; levanta :class:`ChaveInvalida` quando o
+        provedor a recusa e :class:`LLMError` quando não houve resposta conclusiva.
+        """
+        await conferir_credencial(
+            self.nome,
+            self.url_modelos,
+            self._cabecalhos(api_key),
+            api_key=api_key,
+            transport=self._transport,
+        )
+
     async def complete(
         self,
         mensagens: list[Mensagem],
@@ -195,20 +204,7 @@ class AnthropicProvider:
 
     def _detalhe_erro(self, resposta: httpx.Response, api_key: str) -> str:
         """Extrai ``error.message`` do corpo de erro, sempre sem a chave do aluno."""
-        mensagem = ""
-        try:
-            corpo = resposta.json()
-        except ValueError:
-            corpo = None
-        if isinstance(corpo, dict):
-            erro = corpo.get("error")
-            if isinstance(erro, dict):
-                mensagem = str(erro.get("message") or erro.get("type") or "")
-            elif isinstance(erro, str):
-                mensagem = erro
-        if not mensagem:
-            mensagem = resposta.text or "sem detalhes"
-        return _redigir(mensagem, api_key)[:LIMITE_DETALHE]
+        return detalhe_do_erro(resposta, api_key)
 
     def _normalizar(self, dados: dict[str, Any], modelo: str, *, json_mode: bool) -> RespostaLLM:
         blocos = dados.get("content")

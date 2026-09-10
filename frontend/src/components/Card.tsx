@@ -14,11 +14,13 @@ export function Card({ titulo, children, acoes }: { titulo?: string; children: R
   );
 }
 
-export function Stat({ rotulo, valor }: { rotulo: string; valor: number | string }) {
+export function Stat({ rotulo, valor, detalhe }: { rotulo: string; valor: number | string; detalhe?: ReactNode }) {
   return (
     <div className="card stat">
       <span className="muted">{rotulo}</span>
       <strong>{valor}</strong>
+      {/* Linha de contexto: um número sozinho ("12") diz pouco; "12 de 30 dias" diz. */}
+      {detalhe && <span className="stat-detalhe muted">{detalhe}</span>}
     </div>
   );
 }

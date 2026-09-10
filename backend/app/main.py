@@ -12,9 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import router as api_router
 from app.config import get_settings
+from app.observabilidade import MiddlewareCorrelacao, configurar_logging
 from app.whatsapp import router as whatsapp_router
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# Logging antes de tudo: qualquer evento emitido durante a subida já sai no formato
+# configurado (JSON ou legível — ver ``app/observabilidade.py``).
+configurar_logging()
 log = logging.getLogger(__name__)
 
 
@@ -43,10 +46,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         from app.db import SessionLocal
         from app.scheduler import (
+            INTERVALO_AVISOS_SEGUNDOS,
             INTERVALO_EXPIRACAO_SEGUNDOS,
+            INTERVALO_RETOMADA_SEGUNDOS,
+            AvisoMaterial,
+            DependenciasMaterial,
+            avisar_materiais_com_erro,
             disparar_sessoes_pendentes,
             expirar_sessoes_ociosas,
+            retomar_materiais_travados,
         )
+        from app.whatsapp.client import WhatsAppClient
 
         async def _tick() -> None:
             async with SessionLocal() as session:
@@ -55,6 +65,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async def _tick_expiracao() -> None:
             async with SessionLocal() as session:
                 await expirar_sessoes_ociosas(session)
+
+        # RF05 §5: a URL que falha precisa chegar a quem mandou o link, não só ao
+        # dashboard. O scheduler não conhece WhatsApp; é aqui que o protocolo de
+        # aviso ganha um canal de verdade.
+        cliente_avisos = WhatsAppClient(settings)
+
+        async def _enviar_aviso(aviso: AvisoMaterial) -> None:
+            await cliente_avisos.send_text(aviso.telefone, aviso.texto)
+
+        deps_material = DependenciasMaterial(avisar=_enviar_aviso)
+
+        async def _tick_materiais() -> None:
+            async with SessionLocal() as session:
+                await retomar_materiais_travados(session, deps=deps_material)
+
+        async def _tick_avisos() -> None:
+            async with SessionLocal() as session:
+                await avisar_materiais_com_erro(session, deps=deps_material)
 
         scheduler = AsyncIOScheduler()
         scheduler.add_job(
@@ -68,6 +96,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             IntervalTrigger(seconds=INTERVALO_EXPIRACAO_SEGUNDOS),
             id="expiracao_sessoes",
             next_run_time=datetime.now(timezone.utc),
+        )
+        # Também na subida: se a app ficou fora do ar, há material preso em
+        # `processando` desde antes da queda e o aluno está esperando desde então.
+        scheduler.add_job(
+            _tick_materiais,
+            IntervalTrigger(seconds=INTERVALO_RETOMADA_SEGUNDOS),
+            id="retomada_materiais",
+            next_run_time=datetime.now(timezone.utc),
+        )
+        scheduler.add_job(
+            _tick_avisos,
+            IntervalTrigger(seconds=INTERVALO_AVISOS_SEGUNDOS),
+            id="avisos_materiais",
         )
         scheduler.start()
         log.info(
@@ -100,6 +141,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Adicionado por último, logo é o middleware mais externo: toda requisição — inclusive
+    # a que o CORS rejeita — ganha identificador de correlação e um evento de conclusão.
+    app.add_middleware(MiddlewareCorrelacao)
     app.include_router(api_router, prefix=settings.api_prefix)
     app.include_router(whatsapp_router)
 

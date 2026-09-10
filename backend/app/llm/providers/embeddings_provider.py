@@ -12,9 +12,10 @@ import httpx
 
 from app.llm.base import LLMError, TipoEmbedding
 from app.llm.providers.openai_provider import (
-    LIMITE_DETALHE,
     TIMEOUT_PADRAO,
-    redigir,
+    URL_MODELOS_OPENAI,
+    conferir_credencial,
+    detalhe_do_erro,
 )
 
 URL_EMBEDDINGS: Final = "https://api.openai.com/v1/embeddings"
@@ -46,6 +47,21 @@ class OpenaiEmbeddingProvider:
         self._transport = transport
         self._timeout = timeout
 
+    async def validar_chave(self, api_key: str) -> None:
+        """Confere a chave em ``GET /v1/models`` — a mesma credencial do chat da OpenAI.
+
+        Existe para o adaptador cumprir o mesmo contrato dos de chat: quem tem uma
+        instância na mão consegue conferir a credencial sem saber de qual família
+        de endpoint ela veio.
+        """
+        await conferir_credencial(
+            self.nome,
+            URL_MODELOS_OPENAI,
+            self._cabecalhos(api_key),
+            api_key=api_key,
+            transport=self._transport,
+        )
+
     async def embed(
         self,
         textos: list[str],
@@ -65,9 +81,12 @@ class OpenaiEmbeddingProvider:
         return self._normalizar(dados, esperados=len(textos))
 
     # ------------------------------------------------------------------ interno
+    def _cabecalhos(self, api_key: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+
     async def _postar(self, corpo: dict[str, Any], *, api_key: str) -> dict[str, Any]:
         """Faz o POST e devolve o JSON, traduzindo toda falha para ``LLMError``."""
-        cabecalhos = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        cabecalhos = self._cabecalhos(api_key)
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout, transport=self._transport
@@ -91,20 +110,8 @@ class OpenaiEmbeddingProvider:
         return dados
 
     def _detalhe_erro(self, resposta: httpx.Response, api_key: str) -> str:
-        mensagem = ""
-        try:
-            corpo = resposta.json()
-        except ValueError:
-            corpo = None
-        if isinstance(corpo, dict):
-            erro = corpo.get("error")
-            if isinstance(erro, dict):
-                mensagem = str(erro.get("message") or erro.get("type") or "")
-            elif isinstance(erro, str):
-                mensagem = erro
-        if not mensagem:
-            mensagem = resposta.text or "sem detalhes"
-        return redigir(mensagem, api_key)[:LIMITE_DETALHE]
+        """Extrai ``error.message`` do corpo de erro, sempre sem a chave do aluno."""
+        return detalhe_do_erro(resposta, api_key)
 
     def _normalizar(self, dados: dict[str, Any], *, esperados: int) -> list[list[float]]:
         """Ordena os vetores por ``index`` — a API não garante a ordem de chegada."""
