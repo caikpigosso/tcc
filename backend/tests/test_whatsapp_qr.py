@@ -477,3 +477,50 @@ async def test_endereco_aceito_vai_para_a_frente_da_fila() -> None:
 
     assert len(lib.destinos) == tentativas + 1, "a segunda não repete o recusado"
     assert lib.destinos[-1] is lid
+
+
+# --------------------------------------------------- nono dígito brasileiro
+async def test_envia_para_a_grafia_sem_o_nono_digito() -> None:
+    """O WhatsApp guarda o contato numa grafia só; a outra é recusada.
+
+    Este era o caso real: o cadastro tinha 13 dígitos (+55 67 9 9826-8327), o
+    WhatsApp conhecia o contato com 12 (55 67 9826-8327), e o envio falhava com
+    "no LID found" — como se o número não existisse.
+    """
+    lib = ClienteLibFalso(erro_lid=RuntimeError("sem lid"))
+    cliente = ClienteQR(lib)
+    # o dublê aceita só a grafia sem o nono dígito, como o servidor real fazia
+    original = lib.send_message
+
+    async def so_sem_nono(jid, texto):  # noqa: ANN001, ANN202
+        if jid.User == "5567998268327":
+            lib.destinos.append(jid)
+            raise RuntimeError(f"no LID found for {jid.User}@{jid.Server} from server")
+        return await original(jid, texto)
+
+    lib.send_message = so_sem_nono  # type: ignore[method-assign]
+
+    await cliente.send_text("+5567998268327", "Hi again!")
+
+    assert lib.textos == [("556798268327", "Hi again!")]
+
+
+async def test_grafia_que_funcionou_e_reaproveitada() -> None:
+    lib = ClienteLibFalso(erro_lid=RuntimeError("sem lid"))
+    cliente = ClienteQR(lib)
+    original = lib.send_message
+
+    async def so_sem_nono(jid, texto):  # noqa: ANN001, ANN202
+        if jid.User == "5567998268327":
+            lib.destinos.append(jid)
+            raise RuntimeError("no LID found")
+        return await original(jid, texto)
+
+    lib.send_message = so_sem_nono  # type: ignore[method-assign]
+
+    await cliente.send_text("+5567998268327", "primeira")
+    tentativas = len(lib.destinos)
+    await cliente.send_text("+5567998268327", "segunda")
+
+    assert len(lib.destinos) == tentativas + 1, "a segunda não repete a grafia recusada"
+    assert lib.destinos[-1].User == "556798268327"

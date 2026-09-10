@@ -293,6 +293,8 @@ e-mail e nome. Só identificadores e métricas.
 | RAG nunca traz contexto | limiar incompatível com o modelo — §5.1 |
 | Aluno não recebe resposta | nenhum provedor com chave **e** modelo configurados — §5.3 |
 | Canal por QR não inicia | falta `libmagic` no sistema — §5.2 |
+| `no LID found for <numero>@s.whatsapp.net` | o WhatsApp conhece o contato noutra grafia (com/sem o nono dígito) ou só por LID; o envio tenta as alternativas sozinho — se persistir, confira o número cadastrado |
+| Mensagem chega mas o aluno não é encontrado | o telefone cadastrado precisa bater com o que envia, em E.164 (`+55DDNÚMERO`) |
 | Erro de conexão com o banco | `make db-up` e depois `make migrate` |
 
 O log estruturado costuma responder mais rápido que a mensagem de erro na tela:

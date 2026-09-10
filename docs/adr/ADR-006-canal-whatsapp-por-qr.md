@@ -50,6 +50,29 @@ persistência e o agendamento não sabem qual canal está em uso.**
 | Sessão | token de acesso | pareamento gravado em SQLite |
 | Suporte | oficial | nenhum |
 
+## Endereçamento: LID e o nono dígito
+
+Dois detalhes do protocolo custaram tempo e merecem registro, porque não
+aparecem em nenhum tutorial e falham de forma parecida — "o número não existe":
+
+**O WhatsApp mantém dois endereços por contato.** O número
+(`<numero>@s.whatsapp.net`) e o **LID** (`<id>@lid`), um identificador opaco que
+a plataforma passou a usar para não expor o telefone. Uma conversa pode chegar
+por um e exigir o outro na resposta. A mensagem recebida revela os dois — o
+campo alternativo do remetente traz aquele que não foi usado no endereçamento —
+então os dois são guardados e tentados na ordem.
+
+**Um celular brasileiro existe com e sem o nono dígito**, e o WhatsApp guarda o
+contato numa grafia só. Um cadastro com `+55 67 9 9826-8327` não alcança um
+contato registrado como `55 67 9826-8327`: o servidor recusa com `no LID found`,
+como se o número não existisse. O envio tenta a grafia cadastrada e, se for
+recusada, a alternativa — a mesma normalização que o recebimento já usava para
+encontrar o aluno.
+
+Em ambos os casos a recusa é tratada como informação, não como falha: o próximo
+endereço entra, e o que funcionar vira a primeira tentativa das mensagens
+seguintes daquele aluno.
+
 ## Consequências
 
 - (+) Demonstração roda de um notebook: lê o QR e conversa, sem conta comercial,

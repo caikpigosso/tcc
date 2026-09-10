@@ -27,7 +27,12 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from app.whatsapp.webhook import DependenciasWebhook, EventoMensagem, processar_evento
+from app.whatsapp.webhook import (
+    DependenciasWebhook,
+    EventoMensagem,
+    processar_evento,
+    variantes_telefone,
+)
 
 log = logging.getLogger(__name__)
 
@@ -114,17 +119,24 @@ class ClienteQR:
             if novo(conhecido):
                 yield conhecido
 
-        numero = build_jid(digitos)
-        if novo(numero):
-            yield numero
+        # Todas as grafias do número, não só a cadastrada. Um celular brasileiro
+        # existe com e sem o nono dígito, e o WhatsApp guarda o contato numa
+        # forma só — enviar para a outra é recusado com "no LID found", como se
+        # o contato não existisse. É a mesma normalização que o recebimento já
+        # fazia para encontrar o aluno.
+        for variante in _grafias(digitos):
+            candidato = build_jid(variante)
+            if novo(candidato):
+                yield candidato
 
-        try:
-            lid = await self._cliente.get_lid_from_pn(build_jid(digitos))
-        except Exception as exc:  # noqa: BLE001 — nem todo contato tem LID
-            log.info("Não foi possível consultar o LID de %s: %s", digitos, exc)
-            return
-        if lid is not None and novo(lid):
-            yield lid
+        for variante in _grafias(digitos):
+            try:
+                lid = await self._cliente.get_lid_from_pn(build_jid(variante))
+            except Exception as exc:  # noqa: BLE001 — nem todo contato tem LID
+                log.info("Sem LID para %s: %s", variante, exc)
+                continue
+            if lid is not None and novo(lid):
+                yield lid
 
     def registrar_endereco(self, telefone: str, jids: Any) -> None:
         """Guarda os endereços conhecidos de um contato, na ordem de tentativa."""
@@ -188,6 +200,24 @@ class ClienteQR:
         self._midias.move_to_end(media_id)
         while len(self._midias) > _LIMITE_MIDIAS:
             self._midias.popitem(last=False)
+
+
+def _grafias(digitos: str) -> list[str]:
+    """Grafias do número a tentar, começando pela cadastrada.
+
+    Um celular brasileiro existe com e sem o nono dígito, e o WhatsApp guarda o
+    contato numa forma só — enviar para a outra é recusado como se o número não
+    existisse. A cadastrada vem primeiro porque é a correta na maioria das
+    contas; as demais são a rede de segurança.
+    """
+    vistos = {digitos}
+    ordenadas = [digitos]
+    for variante in variantes_telefone(digitos):
+        so_digitos = _so_digitos(variante)
+        if so_digitos and so_digitos not in vistos:
+            vistos.add(so_digitos)
+            ordenadas.append(so_digitos)
+    return ordenadas
 
 
 def _so_digitos(numero: str) -> str:
