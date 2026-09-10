@@ -1,0 +1,95 @@
+"""Configurações da aplicação, carregadas de variáveis de ambiente / arquivo .env."""
+
+from __future__ import annotations
+
+import base64
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Todas as variáveis de ambiente esperadas pelo backend.
+
+    Valores default existem apenas para desenvolvimento local. Em produção,
+    todas as chaves sensíveis DEVEM vir do ambiente.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=_REPO_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- aplicação ---------------------------------------------------------
+    app_env: str = Field(default="dev", alias="APP_ENV")
+    app_name: str = "AILang"
+    api_prefix: str = "/api/v1"
+    cors_origins: list[str] = Field(default=["http://localhost:5173"], alias="CORS_ORIGINS")
+
+    # --- banco -------------------------------------------------------------
+    database_url: str = Field(
+        default="postgresql+asyncpg://ailang:ailang@localhost:5432/ailang",
+        alias="DATABASE_URL",
+    )
+
+    # --- segurança ---------------------------------------------------------
+    jwt_secret: str = Field(default="troque-em-producao", alias="JWT_SECRET")
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = Field(default=60, alias="JWT_EXPIRE_MINUTES")
+    master_key_b64: str = Field(
+        # 32 bytes zerados em base64 — SOMENTE para dev/testes.
+        default="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        alias="AILANG_MASTER_KEY",
+    )
+
+    # --- WhatsApp (Meta Cloud API) ----------------------------------------
+    whatsapp_verify_token: str = Field(default="", alias="WHATSAPP_VERIFY_TOKEN")
+    whatsapp_app_secret: str = Field(default="", alias="WHATSAPP_APP_SECRET")
+    whatsapp_access_token: str = Field(default="", alias="WHATSAPP_ACCESS_TOKEN")
+    whatsapp_phone_number_id: str = Field(default="", alias="WHATSAPP_PHONE_NUMBER_ID")
+    whatsapp_api_version: str = Field(default="v20.0", alias="WHATSAPP_API_VERSION")
+
+    # --- LLM / voz ---------------------------------------------------------
+    # Ordem de preferência quando o aluno tem mais de um provedor cadastrado.
+    llm_preferencia_rapido: list[str] = Field(
+        default=["deepseek", "openai", "anthropic"], alias="LLM_PREFERENCIA_RAPIDO"
+    )
+    llm_preferencia_forte: list[str] = Field(
+        default=["anthropic", "openai", "deepseek"], alias="LLM_PREFERENCIA_FORTE"
+    )
+    embedding_provider: str = Field(default="openai", alias="EMBEDDING_PROVIDER")
+    embedding_dims: int = 1536
+
+    # --- agendador ---------------------------------------------------------
+    scheduler_intervalo_segundos: int = Field(default=60, alias="SCHEDULER_INTERVALO_SEGUNDOS")
+    fuso_padrao: str = Field(default="America/Campo_Grande", alias="FUSO_PADRAO")
+
+    @field_validator("cors_origins", "llm_preferencia_rapido", "llm_preferencia_forte", mode="before")
+    @classmethod
+    def _split_csv(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [item.strip() for item in v.split(",") if item.strip()]
+        return v
+
+    @property
+    def master_key(self) -> bytes:
+        """Chave mestra AES-256 (32 bytes) decodificada de base64."""
+        key = base64.b64decode(self.master_key_b64)
+        if len(key) != 32:
+            raise ValueError("AILANG_MASTER_KEY deve ter exatamente 32 bytes (base64).")
+        return key
+
+    @property
+    def is_dev(self) -> bool:
+        return self.app_env.lower() in {"dev", "development", "local"}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Instância única de configurações (cacheada)."""
+    return Settings()

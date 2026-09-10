@@ -1,0 +1,76 @@
+# AILang
+
+Framework de agentes autônomos para o ensino ativo e personalizado de idiomas via WhatsApp.
+
+O AILang atua como um tutor particular pró-ativo: conversa por texto e áudio, corrige erros gramaticais e de pronúncia em tempo real, agenda sessões de estudo e inicia a conversa sozinho no horário combinado, além de adaptar os assuntos aos interesses do aluno a partir de links que ele envia.
+
+## Funcionalidades
+
+- Interação multimodal (texto e áudio) pelo WhatsApp
+- Correção pedagógica ativa antes de dar continuidade à conversa
+- Transcrição e tradução sob demanda quando o aluno não compreende um áudio
+- Agendamento de sessões e início proativo da conversa
+- Contextualização por RAG a partir de URLs enviadas pelo aluno
+- Dashboard web para gestão de perfil e tokens de API (armazenados com AES-256)
+- Arquitetura agnóstica de provedor de LLM (OpenAI, Anthropic, DeepSeek) e de voz (ElevenLabs, Fish Audio)
+
+## Arquitetura
+
+```
+WhatsApp ──▶ Webhook (FastAPI) ──▶ Grafo de agentes (LangGraph) ──▶ LLM / STT / TTS
+                                          │
+                                          ├──▶ PostgreSQL + pgvector
+                                          └──▶ Agendador (APScheduler)
+
+Dashboard (React) ──▶ API REST (FastAPI) ──▶ PostgreSQL
+```
+
+Detalhes em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e o fluxo do grafo em [`docs/DAG.md`](docs/DAG.md).
+
+## Stack
+
+| Camada | Tecnologia |
+|---|---|
+| Backend | Python 3.12, FastAPI, LangGraph, SQLAlchemy 2, Alembic |
+| Banco de dados | PostgreSQL 16 + pgvector |
+| Frontend | React 18, Vite, TypeScript |
+| Testes | pytest, vitest |
+
+## Começando
+
+Pré-requisitos: Python 3.12+, Node 20+, Docker.
+
+```bash
+cp .env.example .env        # preencha as variáveis
+make setup                  # instala dependências do backend e do frontend
+make db-up                  # sobe o PostgreSQL com pgvector
+make migrate                # aplica as migrations
+make dev                    # backend em :8000 e frontend em :5173
+```
+
+Testes e lint:
+
+```bash
+make test
+make lint
+```
+
+## Estrutura do repositório
+
+```
+backend/    API, orquestração de agentes, integrações e migrations
+frontend/   Dashboard do aluno
+docs/       Arquitetura, especificações por requisito e registros de decisão
+```
+
+## Documentação
+
+- [Arquitetura](docs/ARCHITECTURE.md)
+- [Fluxo do grafo de agentes](docs/DAG.md)
+- [Especificações por requisito](docs/specs/)
+- [Registros de decisão (ADR)](docs/adr/)
+- [Roadmap](docs/ROADMAP.md)
+
+## Licença
+
+Projeto acadêmico — Trabalho de Conclusão de Curso em Engenharia de Software (UNIGRAN). Todos os direitos reservados ao autor.

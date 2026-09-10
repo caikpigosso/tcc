@@ -1,0 +1,65 @@
+# ===== Segredos e ambiente =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ===== Notas e arquivos locais do desenvolvedor =====
+*.local
+*.local.*
+notes/
+scratch/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+build/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+*.log
+pip-log.txt
+
+# ===== Node / Frontend =====
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# ===== Banco de dados / dados locais =====
+*.db
+*.sqlite
+*.sqlite3
+pgdata/
+data/
+uploads/
+audio_cache/
+
+# ===== Editores / SO =====
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
