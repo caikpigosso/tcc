@@ -108,6 +108,43 @@ def _so_digitos(numero: str) -> str:
     return "".join(c for c in numero if c.isdigit())
 
 
+#: Servidor de um JID que representa um número de telefone de verdade.
+SERVIDOR_TELEFONE = "s.whatsapp.net"
+
+#: Servidor de um JID que representa um **LID** (identificador opaco). O WhatsApp
+#: passou a endereçar conversas assim para não expor o número, então o ``User``
+#: de um JID desses é um identificador interno — não serve para achar o aluno.
+SERVIDOR_LID = "lid"
+
+
+def _numero_do_jid(jid: Any) -> str:
+    """Número de telefone de um JID, ou vazio se ele for um LID."""
+    if jid is None:
+        return ""
+    if str(getattr(jid, "Server", "") or "") != SERVIDOR_TELEFONE:
+        return ""
+    return str(getattr(jid, "User", "") or "")
+
+
+def telefone_do_remetente(fonte: Any) -> str:
+    """Descobre o telefone de quem enviou, mesmo quando o JID é um LID.
+
+    O WhatsApp endereça parte das conversas por LID (``…@lid``) em vez do
+    número. Nesses casos o ``Sender``/``Chat`` trazem um identificador opaco, e
+    o número real vem no campo alternativo (``SenderAlt``) — é assim que o
+    protocolo mantém os dois endereços em paralelo.
+
+    Sem isto, uma conversa endereçada por LID nunca encontra o aluno: a busca
+    procura o identificador como se fosse telefone, não acha, e a mensagem é
+    ignorada em silêncio.
+    """
+    for campo in ("SenderAlt", "Sender", "Chat"):
+        numero = _numero_do_jid(getattr(fonte, campo, None))
+        if numero:
+            return numero
+    return ""
+
+
 def evento_de_mensagem(ev: Any) -> tuple[EventoMensagem | None, Any]:
     """Traduz um evento da biblioteca no ``EventoMensagem`` que o sistema usa.
 
@@ -124,9 +161,13 @@ def evento_de_mensagem(ev: Any) -> tuple[EventoMensagem | None, Any]:
     if getattr(fonte, "IsGroup", False):
         return None, None
 
-    remetente = getattr(getattr(fonte, "Chat", None), "User", "") or ""
+    remetente = telefone_do_remetente(fonte)
     identificador = str(getattr(info, "ID", "") or "")
     if not remetente or not identificador:
+        # Sem telefone não há como achar o aluno. Acontece quando a conversa é
+        # endereçada só por LID e o protocolo não mandou o número junto.
+        if not remetente:
+            log.info("Mensagem sem telefone identificável (endereçada por LID); ignorada.")
         return None, None
 
     msg = getattr(ev, "Message", None)

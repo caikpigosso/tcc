@@ -16,10 +16,13 @@ import pytest
 from app.whatsapp.client import ClienteMensagens
 from app.whatsapp.qr_client import (
     LIMITE_AUDIO_SEGUNDOS,
+    SERVIDOR_LID,
+    SERVIDOR_TELEFONE,
     ClienteQR,
     WhatsAppQRError,
     _so_digitos,
     evento_de_mensagem,
+    telefone_do_remetente,
 )
 
 TELEFONE = "5567988887777"
@@ -72,7 +75,10 @@ def _evento(
             seconds=audio_segundos,
             mimetype="audio/ogg; codecs=opus",
         )
-    fonte = SimpleNamespace(IsFromMe=de_mim, IsGroup=grupo, Chat=SimpleNamespace(User=remetente))
+    telefone = SimpleNamespace(User=remetente, Server=SERVIDOR_TELEFONE)
+    fonte = SimpleNamespace(
+        IsFromMe=de_mim, IsGroup=grupo, Chat=telefone, Sender=telefone, SenderAlt=None
+    )
     return SimpleNamespace(Info=SimpleNamespace(ID=identificador, MessageSource=fonte), Message=msg)
 
 
@@ -223,3 +229,67 @@ def test_cliente_qr_satisfaz_o_mesmo_contrato_do_oficial() -> None:
 )
 def test_numero_vira_digitos(entrada: str, esperado: str) -> None:
     assert _so_digitos(entrada) == esperado
+
+
+# ------------------------------------------------------------------- LID
+def _jid(user: str, servidor: str) -> Any:
+    return SimpleNamespace(User=user, Server=servidor)
+
+
+def test_telefone_sai_do_jid_comum() -> None:
+    fonte = SimpleNamespace(
+        Chat=_jid(TELEFONE, SERVIDOR_TELEFONE),
+        Sender=_jid(TELEFONE, SERVIDOR_TELEFONE),
+        SenderAlt=None,
+    )
+
+    assert telefone_do_remetente(fonte) == TELEFONE
+
+
+def test_telefone_sai_do_campo_alternativo_quando_o_jid_e_lid() -> None:
+    """O caso real: o WhatsApp endereça por LID e manda o número em ``SenderAlt``.
+
+    Sem tratar isto, o identificador do LID era usado como se fosse telefone, a
+    busca não encontrava o aluno e a mensagem era descartada em silêncio.
+    """
+    fonte = SimpleNamespace(
+        Chat=_jid("95288194760927", SERVIDOR_LID),
+        Sender=_jid("95288194760927", SERVIDOR_LID),
+        SenderAlt=_jid(TELEFONE, SERVIDOR_TELEFONE),
+    )
+
+    assert telefone_do_remetente(fonte) == TELEFONE
+
+
+def test_lid_sem_numero_nenhum_nao_vira_telefone() -> None:
+    """Melhor ignorar do que sair procurando o aluno por um identificador opaco."""
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    fonte = SimpleNamespace(Chat=lid, Sender=lid, SenderAlt=None)
+
+    assert telefone_do_remetente(fonte) == ""
+
+
+def test_mensagem_endereçada_por_lid_encontra_o_aluno() -> None:
+    """Ponta a ponta da tradução: LID no chat, número no campo alternativo."""
+    ev = _evento(texto="hello")
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    ev.Info.MessageSource.Chat = lid
+    ev.Info.MessageSource.Sender = lid
+    ev.Info.MessageSource.SenderAlt = _jid(TELEFONE, SERVIDOR_TELEFONE)
+
+    evento, _ = evento_de_mensagem(ev)
+
+    assert evento is not None
+    assert evento.telefone == TELEFONE
+
+
+def test_mensagem_so_com_lid_e_ignorada() -> None:
+    ev = _evento(texto="hello")
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    ev.Info.MessageSource.Chat = lid
+    ev.Info.MessageSource.Sender = lid
+    ev.Info.MessageSource.SenderAlt = None
+
+    evento, _ = evento_de_mensagem(ev)
+
+    assert evento is None
