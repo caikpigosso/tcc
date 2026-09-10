@@ -32,16 +32,34 @@ TELEFONE = "5567988887777"
 class ClienteLibFalso:
     """Substitui o cliente da biblioteca: registra o que seria enviado."""
 
-    def __init__(self, *, erro: Exception | None = None, dados: bytes = b"audio") -> None:
+    def __init__(
+        self,
+        *,
+        erro: Exception | None = None,
+        dados: bytes = b"audio",
+        lid: Any = None,
+        erro_lid: Exception | None = None,
+    ) -> None:
         self.textos: list[tuple[str, str]] = []
         self.audios: list[tuple[str, bytes, bool]] = []
         self.baixados: list[Any] = []
+        self.destinos: list[Any] = []
+        self.consultas_lid: list[Any] = []
         self._erro = erro
         self._dados = dados
+        self._lid = lid
+        self._erro_lid = erro_lid
+
+    async def get_lid_from_pn(self, jid: Any) -> Any:
+        self.consultas_lid.append(jid)
+        if self._erro_lid is not None:
+            raise self._erro_lid
+        return self._lid
 
     async def send_message(self, jid: Any, texto: str) -> Any:
         if self._erro is not None:
             raise self._erro
+        self.destinos.append(jid)
         self.textos.append((str(jid.User), texto))
         return SimpleNamespace(ID="wamid.enviado")
 
@@ -293,3 +311,64 @@ def test_mensagem_so_com_lid_e_ignorada() -> None:
     evento, _ = evento_de_mensagem(ev)
 
     assert evento is None
+
+
+# ------------------------------------------------- destinatário e LID
+async def test_responde_no_endereco_de_onde_a_mensagem_veio() -> None:
+    """Reusar o endereço da conversa evita consultar o servidor a cada resposta."""
+    lib = ClienteLibFalso()
+    cliente = ClienteQR(lib)
+    origem = _jid("95288194760927", SERVIDOR_LID)
+    cliente.registrar_endereco(TELEFONE, origem)
+
+    await cliente.send_text(f"+{TELEFONE}", "oi")
+
+    assert lib.destinos[0] is origem
+    assert lib.consultas_lid == []  # não precisou perguntar ao servidor
+
+
+async def test_consulta_o_lid_quando_nao_conhece_a_conversa() -> None:
+    """O servidor recusa o envio pelo número quando o contato só tem LID.
+
+    Era isso que quebrava o envio: `no LID found for <numero>@s.whatsapp.net`.
+    """
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    lib = ClienteLibFalso(lid=lid)
+    cliente = ClienteQR(lib)
+
+    await cliente.send_text(f"+{TELEFONE}", "oi")
+
+    assert lib.consultas_lid, "deveria ter consultado o LID"
+    assert lib.destinos[0] is lid
+
+
+async def test_lid_consultado_uma_vez_fica_guardado() -> None:
+    lib = ClienteLibFalso(lid=_jid("95288194760927", SERVIDOR_LID))
+    cliente = ClienteQR(lib)
+
+    await cliente.send_text(TELEFONE, "primeira")
+    await cliente.send_text(TELEFONE, "segunda")
+
+    assert len(lib.consultas_lid) == 1, "a segunda deveria usar o endereço guardado"
+
+
+async def test_sem_lid_no_servidor_envia_pelo_numero() -> None:
+    """Contato comum continua funcionando: nem todo mundo é endereçado por LID."""
+    lib = ClienteLibFalso(erro_lid=RuntimeError("no LID found"))
+    cliente = ClienteQR(lib)
+
+    await cliente.send_text(TELEFONE, "oi")
+
+    assert lib.destinos[0].User == TELEFONE
+    assert lib.destinos[0].Server == SERVIDOR_TELEFONE
+
+
+async def test_audio_tambem_usa_o_endereco_resolvido() -> None:
+    lib = ClienteLibFalso()
+    cliente = ClienteQR(lib)
+    origem = _jid("95288194760927", SERVIDOR_LID)
+    cliente.registrar_endereco(TELEFONE, origem)
+
+    await cliente.send_audio(TELEFONE, b"OggS", "audio/ogg; codecs=opus")
+
+    assert lib.audios[0][0] == "95288194760927"

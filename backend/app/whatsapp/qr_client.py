@@ -54,13 +54,58 @@ class ClienteQR:
         self._cliente = cliente
         #: media_id -> mensagem original, para o download posterior.
         self._midias: OrderedDict[str, Any] = OrderedDict()
+        #: telefone -> endereço de onde a conversa veio.
+        #:
+        #: O servidor pode recusar o envio para ``<numero>@s.whatsapp.net`` e
+        #: exigir o LID daquele contato. Responder no mesmo endereço em que a
+        #: mensagem chegou evita a consulta e é o caminho mais confiável.
+        self._enderecos: OrderedDict[str, Any] = OrderedDict()
 
     # ------------------------------------------------------------- envio
-    async def send_text(self, to: str, text: str) -> str:
+    async def _destinatario(self, telefone: str) -> Any:
+        """Endereço para onde responder.
+
+        Três caminhos, do mais confiável ao último recurso:
+
+        1. o endereço de onde a conversa veio, guardado ao receber a mensagem;
+        2. o LID correspondente ao número, consultado no servidor — necessário
+           porque ele recusa o envio para ``<numero>@s.whatsapp.net`` quando o
+           contato só é endereçável por LID;
+        3. o número puro, que ainda funciona para boa parte dos contatos.
+        """
         from neonize.utils import build_jid
 
+        digitos = _so_digitos(telefone)
+        conhecido = self._enderecos.get(digitos)
+        if conhecido is not None:
+            return conhecido
+
+        numero = build_jid(digitos)
         try:
-            resposta = await self._cliente.send_message(build_jid(_so_digitos(to)), text)
+            lid = await self._cliente.get_lid_from_pn(numero)
+        except Exception as exc:  # noqa: BLE001 — sem LID, tenta pelo número
+            log.debug("Sem LID para %s (%s); enviando pelo número.", digitos, exc)
+            return numero
+        if lid is not None and str(getattr(lid, "User", "") or ""):
+            self._enderecos[digitos] = lid
+            return lid
+        return numero
+
+    def registrar_endereco(self, telefone: str, jid: Any) -> None:
+        """Guarda o endereço de uma conversa para responder no mesmo lugar."""
+        if jid is None:
+            return
+        digitos = _so_digitos(telefone)
+        if not digitos:
+            return
+        self._enderecos[digitos] = jid
+        self._enderecos.move_to_end(digitos)
+        while len(self._enderecos) > _LIMITE_MIDIAS:
+            self._enderecos.popitem(last=False)
+
+    async def send_text(self, to: str, text: str) -> str:
+        try:
+            resposta = await self._cliente.send_message(await self._destinatario(to), text)
         except Exception as exc:  # noqa: BLE001 — a lib levanta tipos variados
             raise WhatsAppQRError(f"Falha ao enviar texto: {exc}") from exc
         return str(getattr(resposta, "ID", "") or "")
@@ -71,10 +116,8 @@ class ClienteQR:
         É o formato que o tutor deve ter numa conversa: bolha com forma de onda,
         tocável direto. Combina com o OGG/Opus que a síntese já devolve.
         """
-        from neonize.utils import build_jid
-
         try:
-            resposta = await self._cliente.send_audio(build_jid(_so_digitos(to)), audio, ptt=True)
+            resposta = await self._cliente.send_audio(await self._destinatario(to), audio, ptt=True)
         except Exception as exc:  # noqa: BLE001
             raise WhatsAppQRError(f"Falha ao enviar áudio: {exc}") from exc
         return str(getattr(resposta, "ID", "") or "")
@@ -143,6 +186,15 @@ def telefone_do_remetente(fonte: Any) -> str:
         if numero:
             return numero
     return ""
+
+
+def endereco_de_origem(fonte: Any) -> Any:
+    """Endereço em que a conversa chegou — é para lá que a resposta volta."""
+    for campo in ("Chat", "Sender"):
+        jid = getattr(fonte, campo, None)
+        if jid is not None and str(getattr(jid, "User", "") or ""):
+            return jid
+    return None
 
 
 def evento_de_mensagem(ev: Any) -> tuple[EventoMensagem | None, Any]:
@@ -239,6 +291,8 @@ async def escutar(
         evento, com_midia = evento_de_mensagem(ev)
         if evento is None:
             return
+        origem = endereco_de_origem(getattr(getattr(ev, "Info", None), "MessageSource", None))
+        cliente.registrar_endereco(evento.telefone, origem)
         if com_midia is not None:
             cliente.registrar_midia(evento.media_id or evento.whatsapp_message_id, com_midia)
         # Mesmo ponto de entrada do webhook: escopo de correlação, busca do
