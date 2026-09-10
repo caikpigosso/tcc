@@ -32,6 +32,10 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
 .row .field { flex: 1; min-width: 140px; margin-bottom: 0; }
 .table { width: 100%; border-collapse: collapse; }
+/* Tabela larga em tela estreita: rola dentro do próprio bloco em vez de empurrar
+   a página inteira. Sem isto, os campos de token saem da tela no celular. */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-scroll .table { min-width: 420px; }
 .table th, .table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .table th { color: var(--muted); font-weight: 600; }
 .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #eef0f3; }

@@ -111,6 +111,8 @@ class ConfiguracaoAPI(Base):
     token_openai_criptografado: Mapped[str | None] = mapped_column(Text)
     token_anthropic_criptografado: Mapped[str | None] = mapped_column(Text)
     token_deepseek_criptografado: Mapped[str | None] = mapped_column(Text)
+    token_kimi_criptografado: Mapped[str | None] = mapped_column(Text)
+    token_glm_criptografado: Mapped[str | None] = mapped_column(Text)
     # Voz
     token_elevenlabs_criptografado: Mapped[str | None] = mapped_column(Text)
     token_fishaudio_criptografado: Mapped[str | None] = mapped_column(Text)
@@ -118,6 +120,8 @@ class ConfiguracaoAPI(Base):
     ultimos4_openai: Mapped[str | None] = mapped_column(String(4))
     ultimos4_anthropic: Mapped[str | None] = mapped_column(String(4))
     ultimos4_deepseek: Mapped[str | None] = mapped_column(String(4))
+    ultimos4_kimi: Mapped[str | None] = mapped_column(String(4))
+    ultimos4_glm: Mapped[str | None] = mapped_column(String(4))
     ultimos4_elevenlabs: Mapped[str | None] = mapped_column(String(4))
     ultimos4_fishaudio: Mapped[str | None] = mapped_column(String(4))
     atualizado_em: Mapped[datetime] = mapped_column(

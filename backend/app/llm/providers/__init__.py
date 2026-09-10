@@ -7,6 +7,8 @@ from app.llm.base import EmbeddingProvider, LLMProvider
 from app.llm.providers.anthropic_provider import AnthropicProvider
 from app.llm.providers.deepseek_provider import DeepseekProvider
 from app.llm.providers.embeddings_provider import OpenaiEmbeddingProvider
+from app.llm.providers.glm_provider import GlmProvider
+from app.llm.providers.kimi_provider import KimiProvider
 from app.llm.providers.local_embedding import LocalEmbeddingProvider
 from app.llm.providers.openai_provider import (
     TIMEOUT_VALIDACAO,
@@ -57,6 +59,8 @@ def provedores_padrao(settings: Settings | None = None) -> dict[str, LLMProvider
         "openai": OpenaiProvider,
         "anthropic": AnthropicProvider,
         "deepseek": DeepseekProvider,
+        "kimi": KimiProvider,
+        "glm": GlmProvider,
     }
     disponiveis: dict[str, LLMProvider] = {}
     for nome, classe in classes.items():
@@ -69,7 +73,10 @@ def provedores_padrao(settings: Settings | None = None) -> dict[str, LLMProvider
                 nome.upper(),
             )
             continue
-        disponiveis[nome] = classe(modelos=modelos)  # type: ignore[call-arg]
+        base_url = settings.base_url_de(nome)
+        disponiveis[nome] = classe(  # type: ignore[call-arg]
+            modelos=modelos, **({"base_url": base_url} if base_url else {})
+        )
     return disponiveis
 
 
@@ -79,6 +86,8 @@ __all__ = [
     "ChatCompletionsProvider",
     "ChaveInvalida",
     "DeepseekProvider",
+    "GlmProvider",
+    "KimiProvider",
     "LocalEmbeddingProvider",
     "OpenaiEmbeddingProvider",
     "embedding_padrao",

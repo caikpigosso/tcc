@@ -60,10 +60,12 @@ class Settings(BaseSettings):
     # --- LLM / voz ---------------------------------------------------------
     # Ordem de preferência quando o aluno tem mais de um provedor cadastrado.
     llm_preferencia_rapido: Annotated[list[str], NoDecode] = Field(
-        default=["deepseek", "openai", "anthropic"], alias="LLM_PREFERENCIA_RAPIDO"
+        default=["deepseek", "kimi", "glm", "openai", "anthropic"],
+        alias="LLM_PREFERENCIA_RAPIDO",
     )
     llm_preferencia_forte: Annotated[list[str], NoDecode] = Field(
-        default=["anthropic", "openai", "deepseek"], alias="LLM_PREFERENCIA_FORTE"
+        default=["anthropic", "openai", "glm", "kimi", "deepseek"],
+        alias="LLM_PREFERENCIA_FORTE",
     )
     # Embeddings do RAG (ADR-005): ``local`` roda Qwen3 em CPU sem chave; ``openai`` usa a API.
     # Modelo de cada provedor, por perfil. Ficam aqui, e não no adaptador, porque
@@ -76,6 +78,20 @@ class Settings(BaseSettings):
     deepseek_modelo_forte: str = Field(default="deepseek-chat", alias="DEEPSEEK_MODELO_FORTE")
     anthropic_modelo_rapido: str = Field(default="", alias="ANTHROPIC_MODELO_RAPIDO")
     anthropic_modelo_forte: str = Field(default="", alias="ANTHROPIC_MODELO_FORTE")
+    kimi_modelo_rapido: str = Field(default="kimi-k3", alias="KIMI_MODELO_RAPIDO")
+    kimi_modelo_forte: str = Field(default="kimi-k3", alias="KIMI_MODELO_FORTE")
+    glm_modelo_rapido: str = Field(default="", alias="GLM_MODELO_RAPIDO")
+    glm_modelo_forte: str = Field(default="", alias="GLM_MODELO_FORTE")
+
+    # Endereço da API, por provedor. Só faz sentido mexer quando a conta do aluno
+    # não está no endpoint padrão: a Z.ai separa cobrança por token da cota da
+    # assinatura, e a Moonshot separa por região. Vazio usa o padrão do adaptador.
+    kimi_base_url: str = Field(default="", alias="KIMI_BASE_URL")
+    glm_base_url: str = Field(default="", alias="GLM_BASE_URL")
+
+    def base_url_de(self, provedor: str) -> str:
+        """Endereço configurado para um provedor (``""`` = usa o padrão)."""
+        return str(getattr(self, f"{provedor}_base_url", "") or "")
 
     def modelos_de(self, provedor: str) -> dict[str, str]:
         """Par ``{perfil: modelo}`` de um provedor, sem as entradas em branco."""
@@ -112,6 +128,24 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [item.strip() for item in v.split(",") if item.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _chave_mestra_utilizavel(self) -> Settings:
+        """Falha na subida, não no primeiro token que o aluno tentar salvar.
+
+        ``master_key`` só é lida ao cifrar. Sem esta checagem, uma chave ausente
+        ou malformada deixa a aplicação subir normalmente e só estoura quando
+        alguém salva uma credencial — um 500 no meio do dashboard, longe da
+        causa. Aqui o processo nem começa, e a mensagem diz o que fazer.
+        """
+        try:
+            _ = self.master_key
+        except Exception as exc:
+            raise ValueError(
+                f"AILANG_MASTER_KEY inválida: {exc}. Gere uma com: "
+                'python3 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"'
+            ) from exc
+        return self
 
     @model_validator(mode="after")
     def _atraso_maior_que_intervalo_de_disparo(self) -> Settings:

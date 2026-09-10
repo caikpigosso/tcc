@@ -26,6 +26,8 @@ from app.llm.providers import (
     AnthropicProvider,
     ChaveInvalida,
     DeepseekProvider,
+    GlmProvider,
+    KimiProvider,
     OpenaiProvider,
     redigir,
 )
@@ -35,7 +37,15 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/tokens", tags=["tokens"])
 
-_PROVEDORES: tuple[Provedor, ...] = ("openai", "anthropic", "deepseek", "elevenlabs", "fishaudio")
+_PROVEDORES: tuple[Provedor, ...] = (
+    "openai",
+    "anthropic",
+    "deepseek",
+    "kimi",
+    "glm",
+    "elevenlabs",
+    "fishaudio",
+)
 
 #: Falhas em que o provedor recusou a credencial — culpa do aluno, dá para corrigir.
 _RECUSA = (ChaveInvalida, ChaveVozInvalida)
@@ -70,6 +80,8 @@ def adaptadores_de_validacao(
         "openai": OpenaiProvider(transport=transport),
         "anthropic": AnthropicProvider(transport=transport),
         "deepseek": DeepseekProvider(transport=transport),
+        "kimi": KimiProvider(transport=transport),
+        "glm": GlmProvider(transport=transport),
         "elevenlabs": ElevenLabsSTT(transport=transport),
         "fishaudio": FishAudioSTT(transport=transport),
     }

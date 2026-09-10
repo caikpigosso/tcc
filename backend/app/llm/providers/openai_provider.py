@@ -19,11 +19,11 @@ import httpx
 
 from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM
 
-URL_OPENAI: Final = "https://api.openai.com/v1/chat/completions"
+BASE_OPENAI: Final = "https://api.openai.com/v1"
 
 #: Listagem de modelos: chamada mais barata que existe na API (só metadados, não
 #: consome cota de geração). É o que o dashboard usa para conferir a chave do aluno.
-URL_MODELOS_OPENAI: Final = "https://api.openai.com/v1/models"
+
 
 #: Perfil -> modelo. ``rapido`` é o modelo barato/veloz (classificar intenção, extrair
 #: agendamento) e ``forte`` o mais capaz (detectar erro, responder, traduzir).
@@ -140,26 +140,45 @@ def inteiro(valor: object) -> int:
 class ChatCompletionsProvider:
     """Base para provedores que expõem o formato ``/chat/completions`` da OpenAI.
 
-    Subclasses só precisam trocar ``nome``, ``url`` e ``modelos``.
+    Subclasses só precisam trocar ``nome``, ``base_url`` e ``modelos``.
     """
 
     nome: str = "openai"
-    url: str = URL_OPENAI
-    url_modelos: str = URL_MODELOS_OPENAI
+    #: Prefixo comum de ``/chat/completions`` e ``/models``.
+    base_url: str = BASE_OPENAI
     modelos: dict[str, str] = MODELOS_OPENAI
 
     def __init__(
         self,
         *,
         modelos: dict[str, str] | None = None,
+        base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = TIMEOUT_PADRAO,
     ) -> None:
-        """``transport`` existe para testes (``httpx.MockTransport``); em produção é ``None``."""
+        """``transport`` existe para testes (``httpx.MockTransport``); em produção é ``None``.
+
+        ``base_url`` existe porque o mesmo provedor pode atender em endereços
+        diferentes conforme o tipo de conta — a Z.ai, por exemplo, separa o
+        endpoint por token do endpoint da assinatura, e a Moonshot mantém
+        domínios distintos por região. Um adaptador só cobre os dois casos.
+        """
         if modelos is not None:
             self.modelos = modelos
+        if base_url is not None:
+            self.base_url = base_url
         self._transport = transport
         self._timeout = timeout
+
+    @property
+    def url(self) -> str:
+        """Endpoint de geração."""
+        return f"{self.base_url.rstrip('/')}/chat/completions"
+
+    @property
+    def url_modelos(self) -> str:
+        """Endpoint de listagem — a chamada mais barata para conferir a chave."""
+        return f"{self.base_url.rstrip('/')}/models"
 
     # ------------------------------------------------------------------ público
     async def validar_chave(self, api_key: str) -> None:
@@ -270,6 +289,5 @@ class OpenaiProvider(ChatCompletionsProvider):
     """Adaptador de chat completion para openai."""
 
     nome: str = "openai"
-    url: str = URL_OPENAI
-    url_modelos: str = URL_MODELOS_OPENAI
+    base_url: str = BASE_OPENAI
     modelos: dict[str, str] = MODELOS_OPENAI

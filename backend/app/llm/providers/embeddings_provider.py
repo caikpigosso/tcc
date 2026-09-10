@@ -12,8 +12,8 @@ import httpx
 
 from app.llm.base import LLMError, TipoEmbedding
 from app.llm.providers.openai_provider import (
+    BASE_OPENAI,
     TIMEOUT_PADRAO,
-    URL_MODELOS_OPENAI,
     conferir_credencial,
     detalhe_do_erro,
 )
@@ -56,7 +56,7 @@ class OpenaiEmbeddingProvider:
         """
         await conferir_credencial(
             self.nome,
-            URL_MODELOS_OPENAI,
+            BASE_OPENAI,
             self._cabecalhos(api_key),
             api_key=api_key,
             transport=self._transport,

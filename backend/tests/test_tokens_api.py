@@ -30,14 +30,14 @@ from app.config import Settings
 from app.crypto import TokenCipher
 from app.db import Base, ConfiguracaoAPI, Usuario, get_session
 from app.llm.providers.anthropic_provider import URL_MODELOS_ANTHROPIC
-from app.llm.providers.deepseek_provider import URL_MODELOS_DEEPSEEK
+from app.llm.providers.deepseek_provider import BASE_DEEPSEEK
+from app.llm.providers.openai_provider import BASE_OPENAI
 from app.llm.providers.openai_provider import (
     TIMEOUT_PADRAO as LLM_TIMEOUT_PADRAO,
 )
 from app.llm.providers.openai_provider import (
     TIMEOUT_VALIDACAO as LLM_TIMEOUT_VALIDACAO,
 )
-from app.llm.providers.openai_provider import URL_MODELOS_OPENAI
 from app.voice.stt import (
     ELEVENLABS_CREDENCIAL_URL,
     FISHAUDIO_CREDENCIAL_URL,
@@ -229,8 +229,8 @@ async def test_listar_mostra_ativo_e_ultimos4_sem_o_valor(cliente: AsyncClient) 
 @pytest.mark.parametrize(
     ("provedor", "url"),
     [
-        ("openai", URL_MODELOS_OPENAI),
-        ("deepseek", URL_MODELOS_DEEPSEEK),
+        ("openai", f"{BASE_OPENAI}/models"),
+        ("deepseek", f"{BASE_DEEPSEEK}/models"),
         ("anthropic", URL_MODELOS_ANTHROPIC),
         ("elevenlabs", ELEVENLABS_CREDENCIAL_URL),
         ("fishaudio", FISHAUDIO_CREDENCIAL_URL),

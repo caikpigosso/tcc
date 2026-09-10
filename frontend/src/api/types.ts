@@ -1,6 +1,13 @@
 /** Tipos da API — espelham backend/app/api/schemas.py */
 
-export type Provedor = "openai" | "anthropic" | "deepseek" | "elevenlabs" | "fishaudio";
+export type Provedor =
+  | "openai"
+  | "anthropic"
+  | "deepseek"
+  | "kimi"
+  | "glm"
+  | "elevenlabs"
+  | "fishaudio";
 
 export interface RegistroIn {
   nome: string;

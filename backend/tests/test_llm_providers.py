@@ -26,7 +26,10 @@ from app.llm import (
     OpenaiProvider,
     provedores_padrao,
 )
+from app.llm.providers import ChaveInvalida
 from app.llm.providers.anthropic_provider import extrair_objeto_json
+from app.llm.providers.glm_provider import BASE_GLM, GlmProvider
+from app.llm.providers.kimi_provider import BASE_KIMI, KimiProvider
 
 CHAVE = "sk-teste-super-secreta-1234567890"
 CHAVE_ANTHROPIC = "sk-ant-teste-super-secreta-1234567890"
@@ -449,10 +452,12 @@ def test_provedores_padrao_monta_o_mapa_do_roteador() -> None:
         _env_file=None,
         ANTHROPIC_MODELO_RAPIDO="modelo-rapido",
         ANTHROPIC_MODELO_FORTE="modelo-forte",
+        GLM_MODELO_RAPIDO="glm-rapido",
+        GLM_MODELO_FORTE="glm-forte",
     )
     mapa = provedores_padrao(settings)
 
-    assert sorted(mapa) == ["anthropic", "deepseek", "openai"]
+    assert sorted(mapa) == ["anthropic", "deepseek", "glm", "kimi", "openai"]
     assert all(nome == adaptador.nome for nome, adaptador in mapa.items())
     assert mapa["anthropic"].modelos == {"rapido": "modelo-rapido", "forte": "modelo-forte"}
 
@@ -464,12 +469,13 @@ def test_provedor_sem_modelo_configurado_fica_de_fora() -> None:
     meio da conversa do aluno. Ficando de fora, o roteador simplesmente segue
     para o próximo provedor, pelo caminho que já existe.
     """
-    settings = Settings(_env_file=None)  # ANTHROPIC_MODELO_* em branco
+    settings = Settings(_env_file=None)  # ANTHROPIC_MODELO_* e GLM_MODELO_* em branco
 
     mapa = provedores_padrao(settings)
 
     assert "anthropic" not in mapa
-    assert sorted(mapa) == ["deepseek", "openai"]
+    assert "glm" not in mapa
+    assert sorted(mapa) == ["deepseek", "kimi", "openai"]
 
 
 async def test_roteador_faz_fallback_com_adaptadores_reais() -> None:
@@ -504,3 +510,85 @@ def test_timeout_padrao_e_configuravel() -> None:
     for fabrica in fabricas:
         assert fabrica(timeout=5.0)._timeout == 5.0
         assert fabrica()._transport is None
+
+
+# ------------------------------------------------------- Kimi e GLM (compatíveis)
+MODELOS_TESTE = {"rapido": "modelo-rapido", "forte": "modelo-forte"}
+
+
+@pytest.mark.parametrize(
+    ("classe", "nome", "base"),
+    [
+        (KimiProvider, "kimi", BASE_KIMI),
+        (GlmProvider, "glm", BASE_GLM),
+    ],
+)
+async def test_provedor_compativel_fala_o_formato_da_openai(classe, nome, base) -> None:  # noqa: ANN001
+    """Kimi e GLM publicam o mesmo contrato do ``/chat/completions`` da OpenAI."""
+    servidor = Servidor(corpo=corpo_openai("tudo certo"))
+    provedor = classe(modelos=MODELOS_TESTE, transport=servidor.transport)
+
+    resposta = await provedor.complete(CONVERSA, api_key=CHAVE, perfil="forte")
+
+    assert resposta.texto == "tudo certo"
+    assert resposta.provedor == nome
+    assert str(servidor.requisicoes[-1].url) == f"{base}/chat/completions"
+    assert servidor.cabecalhos["authorization"] == f"Bearer {CHAVE}"
+    assert servidor.enviado["model"] == "modelo-forte"
+
+
+@pytest.mark.parametrize("classe", [KimiProvider, GlmProvider])
+async def test_provedor_compativel_respeita_base_url_configurada(classe) -> None:  # noqa: ANN001
+    """O endereço muda com o tipo de conta: assinatura, cobrança por token, região.
+
+    Apontar para o endpoint errado não gera erro de autenticação — a chave é
+    aceita e o consumo só não sai da cota paga. Por isso o endereço é
+    configurável e este teste garante que a configuração é de fato usada.
+    """
+    servidor = Servidor(corpo=corpo_openai("ok"))
+    provedor = classe(
+        modelos=MODELOS_TESTE,
+        base_url="https://exemplo.test/api/coding/paas/v4",
+        transport=servidor.transport,
+    )
+
+    await provedor.complete(CONVERSA, api_key=CHAVE, perfil="rapido")
+
+    assert (
+        str(servidor.requisicoes[-1].url)
+        == "https://exemplo.test/api/coding/paas/v4/chat/completions"
+    )
+    assert provedor.url_modelos == "https://exemplo.test/api/coding/paas/v4/models"
+
+
+@pytest.mark.parametrize("classe", [KimiProvider, GlmProvider])
+async def test_provedor_compativel_recusa_chave_invalida(classe) -> None:  # noqa: ANN001
+    servidor = Servidor(status=401, texto="unauthorized")
+    provedor = classe(modelos=MODELOS_TESTE, transport=servidor.transport)
+
+    with pytest.raises(ChaveInvalida) as exc:
+        await provedor.validar_chave(CHAVE)
+
+    assert CHAVE not in str(exc.value)
+
+
+def test_kimi_e_glm_entram_no_mapa_quando_configurados() -> None:
+    settings = Settings(
+        _env_file=None,
+        GLM_MODELO_RAPIDO="glm-rapido",
+        GLM_MODELO_FORTE="glm-forte",
+    )
+
+    mapa = provedores_padrao(settings)
+
+    assert "kimi" in mapa  # tem modelo padrão
+    assert "glm" in mapa
+    assert mapa["glm"].modelos == {"rapido": "glm-rapido", "forte": "glm-forte"}
+
+
+def test_base_url_configurada_chega_ao_adaptador() -> None:
+    settings = Settings(_env_file=None, KIMI_BASE_URL="https://api.moonshot.cn/v1")
+
+    mapa = provedores_padrao(settings)
+
+    assert mapa["kimi"].url == "https://api.moonshot.cn/v1/chat/completions"

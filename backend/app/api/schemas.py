@@ -7,7 +7,15 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
-Provedor = Literal["openai", "anthropic", "deepseek", "elevenlabs", "fishaudio"]
+Provedor = Literal[
+    "openai",
+    "anthropic",
+    "deepseek",
+    "kimi",
+    "glm",
+    "elevenlabs",
+    "fishaudio",
+]
 
 
 class RegistroIn(BaseModel):
