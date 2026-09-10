@@ -36,6 +36,10 @@ htmlcov/
 *.log
 pip-log.txt
 
+# sessao do WhatsApp pareada por QR: e credencial de acesso a conta
+*whatsapp-sessao*.db
+*.db-journal
+
 # ===== Node / Frontend =====
 node_modules/
 frontend/dist/

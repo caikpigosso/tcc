@@ -1,4 +1,4 @@
-.PHONY: setup setup-embeddings coverage test-pg db-up db-down migrate dev dev-backend dev-frontend test test-backend test-frontend lint fmt clean
+.PHONY: setup setup-embeddings setup-whatsapp-qr coverage test-pg db-up db-down migrate dev dev-backend dev-frontend test test-backend test-frontend lint fmt clean
 
 # Interpretador usado para criar o venv. O python3 do sistema (macOS) ainda é
 # 3.9; o projeto exige >= 3.10. Sobrescreva com: make setup PYTHON=python3.12
@@ -22,6 +22,13 @@ setup: ## instala dependências do backend (venv) e do frontend
 	@echo ">> RAG local: rode 'make setup-embeddings' para instalar o modelo de"
 	@echo "   embeddings (ADR-005). Sem ele, EMBEDDING_PROVIDER=local responde"
 	@echo "   sem contexto e o dashboard mostra os materiais como 'erro'."
+
+setup-whatsapp-qr: ## instala o extra do canal por QR Code (ADR-006)
+	@command -v brew >/dev/null 2>&1 && brew list libmagic >/dev/null 2>&1 || \
+		echo ">> Falta libmagic no sistema: 'brew install libmagic' (macOS) ou 'apt install libmagic1'."
+	$(PIP) install -e "backend[whatsapp-qr]"
+	@echo ">> Ative com WHATSAPP_MODO=qr no .env. Use um chip separado: o canal"
+	@echo "   nao e oficial e o numero pode ser bloqueado (ver docs/adr/ADR-006)."
 
 setup-embeddings: ## instala o extra de embeddings locais (torch, ~2 GB)
 	$(PIP) install -e "backend[local-embeddings]"

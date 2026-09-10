@@ -57,6 +57,19 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = Field(default="", alias="WHATSAPP_PHONE_NUMBER_ID")
     whatsapp_api_version: str = Field(default="v20.0", alias="WHATSAPP_API_VERSION")
 
+    # Canal de entrada e saída das mensagens (ADR-006):
+    #   meta — Meta Cloud API, oficial, via webhook. Exige conta comercial.
+    #   qr   — WhatsApp Web pareado por QR Code. Não oficial: o número pode ser
+    #          bloqueado. Só para desenvolvimento e demonstração, com chip separado.
+    whatsapp_modo: str = Field(default="meta", alias="WHATSAPP_MODO")
+    whatsapp_qr_sessao: str = Field(default="ailang", alias="WHATSAPP_QR_SESSAO")
+    whatsapp_qr_banco: str = Field(default="", alias="WHATSAPP_QR_BANCO")
+
+    @property
+    def usa_qr(self) -> bool:
+        """``True`` quando o canal é o WhatsApp Web pareado por QR Code."""
+        return self.whatsapp_modo.strip().lower() == "qr"
+
     # --- LLM / voz ---------------------------------------------------------
     # Ordem de preferência quando o aluno tem mais de um provedor cadastrado.
     llm_preferencia_rapido: Annotated[list[str], NoDecode] = Field(
@@ -128,6 +141,16 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [item.strip() for item in v.split(",") if item.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _modo_do_whatsapp_conhecido(self) -> Settings:
+        """Erra na subida em vez de escolher um canal por engano."""
+        if self.whatsapp_modo.strip().lower() not in {"meta", "qr"}:
+            raise ValueError(
+                f"WHATSAPP_MODO inválido ({self.whatsapp_modo!r}). Use 'meta' "
+                "(Meta Cloud API, oficial) ou 'qr' (WhatsApp Web pareado por QR)."
+            )
+        return self
 
     @model_validator(mode="after")
     def _chave_mestra_utilizavel(self) -> Settings:

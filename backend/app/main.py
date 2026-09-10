@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +40,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await provedor.carregar_async()
         except Exception as exc:  # noqa: BLE001
             log.warning("Modelo local de embeddings não carregado: %s", exc)
+
+    # Canal por QR Code (ADR-006): sobe uma tarefa que mantém a conexão com o
+    # WhatsApp Web e atende as mensagens. No modo `meta` nada disso roda — quem
+    # recebe é o webhook HTTP.
+    canal_qr: asyncio.Task[None] | None = None
+    if settings.usa_qr:
+        try:
+            from app.whatsapp.qr_client import ClienteQR, escutar, imprimir_qr
+
+            def _deps_qr(cliente: ClienteQR) -> Any:
+                from app.whatsapp import DependenciasWebhook
+
+                return DependenciasWebhook(cliente=cliente)
+
+            canal_qr = asyncio.create_task(
+                escutar(
+                    _deps_qr,
+                    nome_sessao=settings.whatsapp_qr_sessao,
+                    banco=settings.whatsapp_qr_banco or None,
+                    ao_mostrar_qr=imprimir_qr,
+                )
+            )
+            log.info(
+                "Canal do WhatsApp por QR Code iniciando (sessão %s).", settings.whatsapp_qr_sessao
+            )
+        except Exception as exc:  # noqa: BLE001 — sem o canal, a API REST continua servindo
+            log.warning("Canal por QR Code não iniciado: %s", exc)
 
     scheduler = None
     try:
@@ -119,6 +148,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception as exc:  # noqa: BLE001 — em dev sem banco, seguimos sem scheduler
         log.warning("Scheduler não iniciado: %s", exc)
     yield
+    if canal_qr is not None:
+        canal_qr.cancel()
+        with suppress(asyncio.CancelledError):
+            await canal_qr
     if scheduler:
         scheduler.shutdown(wait=False)
     # Deixa a indexação de materiais em curso terminar: o aluno já recebeu

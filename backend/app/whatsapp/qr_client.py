@@ -1,0 +1,221 @@
+"""Canal alternativo do WhatsApp, pareado por QR Code (ADR-006).
+
+A Meta Cloud API (``client.py``) exige conta comercial verificada e número
+dedicado — barreiras que atrapalham demonstrar o sistema. Este módulo oferece o
+mesmo contrato por cima do protocolo do WhatsApp Web, em que o número é pareado
+lendo um QR Code, como se fosse mais um aparelho conectado.
+
+**É um canal não oficial.** Vale o registro, porque a escolha tem consequência:
+o protocolo é obtido por engenharia reversa, o uso contraria os termos do
+WhatsApp e o número pode ser bloqueado sem aviso. Serve para desenvolvimento e
+demonstração, com um chip separado — não para produção.
+
+O que o resto do sistema enxerga não muda: :class:`ClienteQR` satisfaz o mesmo
+``ClienteMensagens`` do cliente oficial, e as mensagens recebidas viram o mesmo
+``EventoMensagem`` que o webhook produz, entregue ao mesmo ``processar_evento``.
+Trocar de canal é trocar uma linha de configuração.
+
+A biblioteca ``neonize`` é opcional (extra ``whatsapp-qr``): os imports ficam
+dentro das funções para o backend subir normalmente sem ela.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import OrderedDict
+from collections.abc import Callable
+from typing import Any
+
+from app.whatsapp.webhook import DependenciasWebhook, EventoMensagem, processar_evento
+
+log = logging.getLogger(__name__)
+
+#: Quantas mídias recentes ficam disponíveis para download.
+#:
+#: O contrato ``download_media(media_id)`` é da Meta, que serve mídia por id. No
+#: WhatsApp Web o download precisa da mensagem inteira (traz as chaves de
+#: descriptografia), então guardamos as últimas mensagens com mídia e usamos o id
+#: como chave. Só o áudio que acabou de chegar é baixado, então um punhado basta.
+_LIMITE_MIDIAS = 64
+
+#: Instante em que o áudio é considerado grande demais para uma aula (2 min).
+LIMITE_AUDIO_SEGUNDOS = 120
+
+
+class WhatsAppQRError(Exception):
+    """Falha no canal pareado por QR Code."""
+
+
+class ClienteQR:
+    """Envio pelo WhatsApp Web, com a mesma interface do cliente oficial."""
+
+    def __init__(self, cliente: Any) -> None:
+        self._cliente = cliente
+        #: media_id -> mensagem original, para o download posterior.
+        self._midias: OrderedDict[str, Any] = OrderedDict()
+
+    # ------------------------------------------------------------- envio
+    async def send_text(self, to: str, text: str) -> str:
+        from neonize.utils import build_jid
+
+        try:
+            resposta = await self._cliente.send_message(build_jid(_so_digitos(to)), text)
+        except Exception as exc:  # noqa: BLE001 — a lib levanta tipos variados
+            raise WhatsAppQRError(f"Falha ao enviar texto: {exc}") from exc
+        return str(getattr(resposta, "ID", "") or "")
+
+    async def send_audio(self, to: str, audio: bytes, mime: str) -> str:
+        """Envia como **nota de voz** (``ptt``), não como arquivo anexado.
+
+        É o formato que o tutor deve ter numa conversa: bolha com forma de onda,
+        tocável direto. Combina com o OGG/Opus que a síntese já devolve.
+        """
+        from neonize.utils import build_jid
+
+        try:
+            resposta = await self._cliente.send_audio(build_jid(_so_digitos(to)), audio, ptt=True)
+        except Exception as exc:  # noqa: BLE001
+            raise WhatsAppQRError(f"Falha ao enviar áudio: {exc}") from exc
+        return str(getattr(resposta, "ID", "") or "")
+
+    # ---------------------------------------------------------- download
+    async def download_media(self, media_id: str) -> tuple[bytes, str]:
+        mensagem = self._midias.get(media_id)
+        if mensagem is None:
+            raise WhatsAppQRError(
+                f"Mídia {media_id} não está mais disponível para download; "
+                "só as mais recentes ficam em memória."
+            )
+        try:
+            dados = await self._cliente.download_any(mensagem)
+        except Exception as exc:  # noqa: BLE001
+            raise WhatsAppQRError(f"Falha ao baixar mídia: {exc}") from exc
+        audio = getattr(mensagem, "audioMessage", None)
+        mime = str(getattr(audio, "mimetype", "") or "audio/ogg; codecs=opus")
+        return bytes(dados), mime
+
+    def registrar_midia(self, media_id: str, mensagem: Any) -> None:
+        """Guarda a mensagem para um download posterior, descartando as antigas."""
+        self._midias[media_id] = mensagem
+        self._midias.move_to_end(media_id)
+        while len(self._midias) > _LIMITE_MIDIAS:
+            self._midias.popitem(last=False)
+
+
+def _so_digitos(numero: str) -> str:
+    """``+55 67 9…`` -> ``55679…`` (o formato que o ``build_jid`` espera)."""
+    return "".join(c for c in numero if c.isdigit())
+
+
+def evento_de_mensagem(ev: Any) -> tuple[EventoMensagem | None, Any]:
+    """Traduz um evento da biblioteca no ``EventoMensagem`` que o sistema usa.
+
+    Devolve ``(evento, mensagem_com_midia)``. A segunda posição só vem
+    preenchida para áudio, e é o que :meth:`ClienteQR.registrar_midia` guarda.
+
+    Ignora o que não interessa a uma aula: mensagens enviadas pelo próprio
+    número, conversas de grupo e tipos que o tutor não trata.
+    """
+    info = getattr(ev, "Info", None)
+    fonte = getattr(info, "MessageSource", None)
+    if fonte is None or getattr(fonte, "IsFromMe", False):
+        return None, None
+    if getattr(fonte, "IsGroup", False):
+        return None, None
+
+    remetente = getattr(getattr(fonte, "Chat", None), "User", "") or ""
+    identificador = str(getattr(info, "ID", "") or "")
+    if not remetente or not identificador:
+        return None, None
+
+    msg = getattr(ev, "Message", None)
+    if msg is None:
+        return None, None
+
+    texto = str(getattr(msg, "conversation", "") or "")
+    if not texto:
+        estendida = getattr(msg, "extendedTextMessage", None)
+        texto = str(getattr(estendida, "text", "") or "")
+    if texto:
+        return EventoMensagem(remetente, identificador, "texto", texto=texto), None
+
+    audio = getattr(msg, "audioMessage", None)
+    if audio is not None and getattr(audio, "URL", None):
+        if getattr(audio, "seconds", 0) > LIMITE_AUDIO_SEGUNDOS:
+            return EventoMensagem(remetente, identificador, "outro"), None
+        return (
+            EventoMensagem(remetente, identificador, "audio", media_id=identificador),
+            msg,
+        )
+
+    return EventoMensagem(remetente, identificador, "outro"), None
+
+
+async def escutar(
+    deps_de: Callable[[ClienteQR], DependenciasWebhook],
+    *,
+    nome_sessao: str = "ailang",
+    banco: str | None = None,
+    ao_mostrar_qr: Callable[[bytes], None] | None = None,
+) -> None:
+    """Conecta pelo QR Code e atende as mensagens até ser cancelado.
+
+    ``deps_de`` monta as dependências a partir do cliente já conectado — é o
+    mesmo objeto que o webhook usa, então o turno segue exatamente o mesmo
+    caminho (busca do aluno, transcrição, grafo, envio).
+
+    A sessão fica gravada em SQLite: o QR só é pedido no primeiro pareamento, e
+    reinícios seguintes reconectam sozinhos.
+    """
+    try:
+        from neonize.aioze.client import NewAClient
+        from neonize.aioze.events import ConnectedEv, MessageEv
+    except ImportError as exc:  # pragma: no cover - depende do extra instalado
+        raise WhatsAppQRError(
+            "O canal por QR Code precisa do extra 'whatsapp-qr'. "
+            'Instale com: pip install -e "backend[whatsapp-qr]" '
+            "(no macOS, também 'brew install libmagic')."
+        ) from exc
+
+    cliente_lib = NewAClient(nome_sessao, database=banco) if banco else NewAClient(nome_sessao)
+    cliente = ClienteQR(cliente_lib)
+
+    if ao_mostrar_qr is not None:
+
+        @cliente_lib.qr  # type: ignore[untyped-decorator]
+        def _qr(_: Any, dados: bytes) -> None:
+            ao_mostrar_qr(dados)
+
+    @cliente_lib.event(ConnectedEv)  # type: ignore[untyped-decorator]
+    async def _conectado(_: Any, __: Any) -> None:
+        log.info("Canal do WhatsApp conectado (pareado por QR Code).")
+
+    @cliente_lib.event(MessageEv)  # type: ignore[untyped-decorator]
+    async def _mensagem(_: Any, ev: Any) -> None:
+        evento, com_midia = evento_de_mensagem(ev)
+        if evento is None:
+            return
+        if com_midia is not None:
+            cliente.registrar_midia(evento.media_id or evento.whatsapp_message_id, com_midia)
+        # Mesmo ponto de entrada do webhook: escopo de correlação, busca do
+        # aluno pelo telefone e tratamento de erro já vêm de lá.
+        await processar_evento(evento, deps_de(cliente))
+
+    await cliente_lib.connect()
+    try:
+        await cliente_lib.idle()
+    except asyncio.CancelledError:  # pragma: no cover - encerramento da aplicação
+        log.info("Canal do WhatsApp encerrado.")
+        raise
+
+
+def imprimir_qr(dados: bytes) -> None:
+    """Desenha o QR Code no terminal para o pareamento inicial."""
+    try:
+        import segno
+    except ImportError:  # pragma: no cover
+        log.warning("Instale 'segno' para ver o QR Code no terminal.")
+        return
+    print("\nAbra o WhatsApp > Aparelhos conectados > Conectar aparelho:\n")  # noqa: T201
+    segno.make_qr(dados).terminal(compact=True)

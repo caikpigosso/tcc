@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
@@ -26,6 +26,7 @@ class WhatsAppError(Exception):
     """Falha ao enviar/baixar mídia."""
 
 
+@runtime_checkable
 class ClienteMensagens(Protocol):
     """Contrato de envio usado pelo webhook e pelo scheduler.
 

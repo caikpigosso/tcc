@@ -34,6 +34,12 @@ providers = [
     "anthropic>=0.34",
 ]
 # Embeddings locais em CPU (ADR-005). Pesado (torch): opcional de propósito.
+whatsapp-qr = [
+    # Protocolo do WhatsApp Web (não oficial, ADR-006). Precisa de libmagic no
+    # sistema: no macOS, `brew install libmagic`; no Debian, `apt install libmagic1`.
+    "neonize>=0.4",
+    "segno>=1.6",
+]
 local-embeddings = [
     "sentence-transformers>=3.0",
     "torch>=2.2",
@@ -85,6 +91,16 @@ files = ["app"]
 # não são analisáveis sob python_version = 3.10. Só os stubs dele são pulados;
 # o nosso código continua sob strict.
 [[tool.mypy.overrides]]
-module = ["numpy", "numpy.*", "torch", "torch.*", "sentence_transformers", "sentence_transformers.*"]
+module = [
+    "numpy",
+    "numpy.*",
+    "torch",
+    "torch.*",
+    "sentence_transformers",
+    "sentence_transformers.*",
+    "neonize",
+    "neonize.*",
+    "segno",
+]
 follow_imports = "skip"
 follow_imports_for_stubs = true
