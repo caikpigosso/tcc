@@ -151,10 +151,13 @@ class ChatCompletionsProvider:
     def __init__(
         self,
         *,
+        modelos: dict[str, str] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = TIMEOUT_PADRAO,
     ) -> None:
         """``transport`` existe para testes (``httpx.MockTransport``); em produção é ``None``."""
+        if modelos is not None:
+            self.modelos = modelos
         self._transport = transport
         self._timeout = timeout
 

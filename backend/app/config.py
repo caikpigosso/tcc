@@ -66,6 +66,25 @@ class Settings(BaseSettings):
         default=["anthropic", "openai", "deepseek"], alias="LLM_PREFERENCIA_FORTE"
     )
     # Embeddings do RAG (ADR-005): ``local`` roda Qwen3 em CPU sem chave; ``openai`` usa a API.
+    # Modelo de cada provedor, por perfil. Ficam aqui, e não no adaptador, porque
+    # os identificadores mudam com frequência — trocar de modelo não deveria
+    # exigir alterar código. Vazio significa "não configurado": o provedor sai da
+    # lista de candidatos em vez de tentar uma chamada que o servidor recusaria.
+    openai_modelo_rapido: str = Field(default="gpt-4o-mini", alias="OPENAI_MODELO_RAPIDO")
+    openai_modelo_forte: str = Field(default="gpt-4o", alias="OPENAI_MODELO_FORTE")
+    deepseek_modelo_rapido: str = Field(default="deepseek-chat", alias="DEEPSEEK_MODELO_RAPIDO")
+    deepseek_modelo_forte: str = Field(default="deepseek-chat", alias="DEEPSEEK_MODELO_FORTE")
+    anthropic_modelo_rapido: str = Field(default="", alias="ANTHROPIC_MODELO_RAPIDO")
+    anthropic_modelo_forte: str = Field(default="", alias="ANTHROPIC_MODELO_FORTE")
+
+    def modelos_de(self, provedor: str) -> dict[str, str]:
+        """Par ``{perfil: modelo}`` de um provedor, sem as entradas em branco."""
+        par = {
+            "rapido": getattr(self, f"{provedor}_modelo_rapido", ""),
+            "forte": getattr(self, f"{provedor}_modelo_forte", ""),
+        }
+        return {perfil: modelo for perfil, modelo in par.items() if modelo}
+
     embedding_provider: str = Field(default="local", alias="EMBEDDING_PROVIDER")
     embedding_model: str = Field(default="Qwen/Qwen3-Embedding-0.6B", alias="EMBEDDING_MODEL")
     # Precisa casar com a coluna ``vector(N)`` de ``materiais_contexto`` (migration 0002).

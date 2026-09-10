@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.config import Settings
 from app.llm import (
     AnthropicProvider,
     DeepseekProvider,
@@ -91,12 +92,17 @@ def corpo_deepseek(texto: str = "I am fine, thanks!") -> dict[str, Any]:
     return dados
 
 
+#: Identificadores fictícios: com transporte falso o valor é opaco, e o que os
+#: testes precisam provar é o mapeamento perfil -> modelo, não o nome do modelo.
+MODELOS_ANTHROPIC_TESTE = {"rapido": "modelo-rapido", "forte": "modelo-forte"}
+
+
 def corpo_anthropic(texto: str = "I am fine, thanks!") -> dict[str, Any]:
     return {
         "id": "msg_1",
         "type": "message",
         "role": "assistant",
-        "model": "claude-sonnet-5",
+        "model": MODELOS_ANTHROPIC_TESTE["forte"],
         "content": [{"type": "text", "text": texto}],
         "stop_reason": "end_turn",
         "usage": {"input_tokens": 31, "output_tokens": 7},
@@ -169,13 +175,13 @@ async def test_deepseek_resposta_ok() -> None:
 
 async def test_anthropic_resposta_ok() -> None:
     servidor = Servidor(corpo=corpo_anthropic())
-    provedor = AnthropicProvider(transport=servidor.transport)
+    provedor = AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport)
 
     resposta = await provedor.complete(CONVERSA, api_key=CHAVE_ANTHROPIC, perfil="forte")
 
     assert resposta.texto == "I am fine, thanks!"
     assert resposta.provedor == "anthropic"
-    assert resposta.modelo == "claude-sonnet-5"
+    assert resposta.modelo == MODELOS_ANTHROPIC_TESTE["forte"]
     assert (resposta.tokens_entrada, resposta.tokens_saida) == (31, 7)
     assert resposta.extras["motivo_parada"] == "end_turn"
 
@@ -187,7 +193,7 @@ async def test_anthropic_resposta_ok() -> None:
 
 async def test_anthropic_system_sai_do_array_e_vai_para_o_topo() -> None:
     servidor = Servidor(corpo=corpo_anthropic())
-    provedor = AnthropicProvider(transport=servidor.transport)
+    provedor = AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport)
 
     await provedor.complete(
         [Mensagem("system", "Regra A"), Mensagem("system", "Regra B"), Mensagem("user", "oi")],
@@ -200,12 +206,12 @@ async def test_anthropic_system_sai_do_array_e_vai_para_o_topo() -> None:
     assert enviado["messages"] == [{"role": "user", "content": "oi"}]
     assert all(m["role"] != "system" for m in enviado["messages"])
     assert enviado["max_tokens"] == 800  # obrigatório nesta API
-    assert enviado["model"] == "claude-haiku-4-5"
+    assert enviado["model"] == MODELOS_ANTHROPIC_TESTE["rapido"]
 
 
 async def test_anthropic_sem_mensagem_de_usuario_vira_erro() -> None:
     servidor = Servidor(corpo=corpo_anthropic())
-    provedor = AnthropicProvider(transport=servidor.transport)
+    provedor = AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport)
 
     with pytest.raises(LLMError):
         await provedor.complete(
@@ -219,7 +225,7 @@ async def test_anthropic_json_mode_instrui_e_devolve_json_puro() -> None:
         'Claro! Aqui está:\n```json\n{"tem_erro": true, "trecho": "how are you"}\n```\nAbraço!'
     )
     servidor = Servidor(corpo=corpo_anthropic(ruidoso))
-    provedor = AnthropicProvider(transport=servidor.transport)
+    provedor = AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport)
 
     resposta = await provedor.complete(
         CONVERSA, api_key=CHAVE_ANTHROPIC, perfil="forte", json_mode=True
@@ -231,7 +237,7 @@ async def test_anthropic_json_mode_instrui_e_devolve_json_puro() -> None:
 
 async def test_anthropic_json_mode_sem_json_vira_erro() -> None:
     servidor = Servidor(corpo=corpo_anthropic("Desculpe, não entendi."))
-    provedor = AnthropicProvider(transport=servidor.transport)
+    provedor = AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport)
 
     with pytest.raises(LLMError):
         await provedor.complete(CONVERSA, api_key=CHAVE_ANTHROPIC, perfil="forte", json_mode=True)
@@ -254,7 +260,7 @@ def test_extrair_objeto_json(texto: str, esperado: str | None) -> None:
 
 async def test_temperatura_da_anthropic_fica_no_intervalo_aceito() -> None:
     servidor = Servidor(corpo=corpo_anthropic())
-    provedor = AnthropicProvider(transport=servidor.transport)
+    provedor = AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport)
 
     await provedor.complete(CONVERSA, api_key=CHAVE_ANTHROPIC, perfil="forte", temperatura=1.8)
 
@@ -266,7 +272,10 @@ def _adaptadores(servidor: Servidor) -> list[tuple[LLMProvider, str]]:
     return [
         (OpenaiProvider(transport=servidor.transport), CHAVE),
         (DeepseekProvider(transport=servidor.transport), CHAVE),
-        (AnthropicProvider(transport=servidor.transport), CHAVE_ANTHROPIC),
+        (
+            AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE, transport=servidor.transport),
+            CHAVE_ANTHROPIC,
+        ),
     ]
 
 
@@ -429,15 +438,38 @@ async def test_embeddings_timeout_vira_llmerror() -> None:
 # -------------------------------------------------------------- integração
 def test_adaptadores_satisfazem_os_contratos() -> None:
     assert isinstance(OpenaiProvider(), LLMProvider)
-    assert isinstance(AnthropicProvider(), LLMProvider)
+    assert isinstance(AnthropicProvider(modelos=MODELOS_ANTHROPIC_TESTE), LLMProvider)
     assert isinstance(DeepseekProvider(), LLMProvider)
     assert isinstance(OpenaiEmbeddingProvider(), EmbeddingProvider)
 
 
 def test_provedores_padrao_monta_o_mapa_do_roteador() -> None:
-    mapa = provedores_padrao()
+    """Com todos os modelos configurados, os três adaptadores entram."""
+    settings = Settings(
+        _env_file=None,
+        ANTHROPIC_MODELO_RAPIDO="modelo-rapido",
+        ANTHROPIC_MODELO_FORTE="modelo-forte",
+    )
+    mapa = provedores_padrao(settings)
+
     assert sorted(mapa) == ["anthropic", "deepseek", "openai"]
     assert all(nome == adaptador.nome for nome, adaptador in mapa.items())
+    assert mapa["anthropic"].modelos == {"rapido": "modelo-rapido", "forte": "modelo-forte"}
+
+
+def test_provedor_sem_modelo_configurado_fica_de_fora() -> None:
+    """Sem modelo, o provedor não vira candidato.
+
+    Pedir uma geração sem dizer qual modelo usar renderia um erro do servidor no
+    meio da conversa do aluno. Ficando de fora, o roteador simplesmente segue
+    para o próximo provedor, pelo caminho que já existe.
+    """
+    settings = Settings(_env_file=None)  # ANTHROPIC_MODELO_* em branco
+
+    mapa = provedores_padrao(settings)
+
+    assert "anthropic" not in mapa
+    assert sorted(mapa) == ["deepseek", "openai"]
 
 
 async def test_roteador_faz_fallback_com_adaptadores_reais() -> None:
@@ -445,7 +477,9 @@ async def test_roteador_faz_fallback_com_adaptadores_reais() -> None:
     saudavel = Servidor(corpo=corpo_openai("fallback ok"))
     roteador = LLMRouter(
         {
-            "anthropic": AnthropicProvider(transport=fora_do_ar.transport),
+            "anthropic": AnthropicProvider(
+                modelos=MODELOS_ANTHROPIC_TESTE, transport=fora_do_ar.transport
+            ),
             "openai": OpenaiProvider(transport=saudavel.transport),
         },
         {"anthropic": CHAVE_ANTHROPIC, "openai": CHAVE},

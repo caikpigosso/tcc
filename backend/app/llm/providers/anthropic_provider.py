@@ -26,12 +26,12 @@ URL_MODELOS_ANTHROPIC: Final = "https://api.anthropic.com/v1/models"
 #: Versão da API exigida em todo request (header obrigatório).
 VERSAO_API: Final = "2023-06-01"
 
-#: Perfil -> modelo. ``rapido`` usa o modelo da linha Haiku (barato/veloz) e ``forte`` o da
-#: linha Sonnet (mais capaz, ainda longe do custo da linha Opus).
-MODELOS_ANTHROPIC: Final[dict[str, str]] = {
-    "rapido": "claude-haiku-4-5",
-    "forte": "claude-sonnet-5",
-}
+#: Perfil -> modelo. Vem da configuração (``ANTHROPIC_MODELO_RAPIDO`` e
+#: ``ANTHROPIC_MODELO_FORTE``): os identificadores da Anthropic mudam a cada
+#: geração e não têm alias estável de "última versão", então fixá-los aqui
+#: significaria editar código a cada troca. Sem configuração o adaptador nem
+#: entra na lista de candidatos — ver ``provedores_padrao``.
+MODELOS_ANTHROPIC: Final[dict[str, str]] = {}
 
 #: Timeout total da chamada HTTP, em segundos.
 TIMEOUT_PADRAO: Final = 60.0
@@ -98,10 +98,13 @@ class AnthropicProvider:
     def __init__(
         self,
         *,
+        modelos: dict[str, str] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = TIMEOUT_PADRAO,
     ) -> None:
         """``transport`` existe para testes (``httpx.MockTransport``); em produção é ``None``."""
+        if modelos is not None:
+            self.modelos = modelos
         self._transport = transport
         self._timeout = timeout
 
