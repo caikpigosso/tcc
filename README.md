@@ -39,15 +39,33 @@ Detalhes em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e o fluxo do grafo em
 
 ## Começando
 
-Pré-requisitos: Python 3.12+, Node 20+, Docker.
+Pré-requisitos: Python 3.10+, Node 18+, Docker.
 
 ```bash
-cp .env.example .env        # preencha as variáveis
-make setup                  # instala dependências do backend e do frontend
+make setup                  # dependências do backend e do frontend; cria o .env
 make db-up                  # sobe o PostgreSQL com pgvector
 make migrate                # aplica as migrations
 make dev                    # backend em :8000 e frontend em :5173
 ```
+
+Uma variável precisa ser preenchida no `.env` antes de subir — a aplicação
+recusa iniciar sem ela, porque é o que cifra os tokens dos alunos:
+
+```bash
+python3 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
+# cole o resultado em AILANG_MASTER_KEY
+```
+
+Extras opcionais, fora do `make setup` por serem pesados:
+
+```bash
+make setup-embeddings       # RAG com modelo local em CPU
+make setup-whatsapp-qr      # conectar o WhatsApp lendo um QR Code
+```
+
+O guia completo de configuração — todos os modos de operação, todas as
+variáveis e o que fazer quando algo não sobe — está em
+[`docs/OPERACAO.md`](docs/OPERACAO.md).
 
 Testes e lint:
 
@@ -66,6 +84,7 @@ docs/       Arquitetura, especificações por requisito e registros de decisão
 
 ## Documentação
 
+- [Configuração e execução](docs/OPERACAO.md)
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Fluxo do grafo de agentes](docs/DAG.md)
 - [Especificações por requisito](docs/specs/)

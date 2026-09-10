@@ -15,7 +15,7 @@ setup: ## instala dependências do backend (venv) e do frontend
 	@test -n "$(PYTHON)" || { echo "Nenhum Python >= 3.10 encontrado no PATH."; exit 1; }
 	$(PYTHON) -m venv backend/.venv
 	$(PIP) install --upgrade pip
-	$(PIP) install -e "backend[dev,providers]"
+	$(PIP) install -e "backend[dev]"
 	cd frontend && npm install
 	@test -f .env || cp .env.example .env
 	@echo ">> Preencha o .env (AILANG_MASTER_KEY, JWT_SECRET, WhatsApp)."

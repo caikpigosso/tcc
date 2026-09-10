@@ -29,10 +29,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-providers = [
-    "openai>=1.40",
-    "anthropic>=0.34",
-]
 # Embeddings locais em CPU (ADR-005). Pesado (torch): opcional de propósito.
 whatsapp-qr = [
     # Protocolo do WhatsApp Web (não oficial, ADR-006). Precisa de libmagic no
