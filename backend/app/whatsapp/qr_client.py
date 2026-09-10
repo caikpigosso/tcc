@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from app.whatsapp.webhook import DependenciasWebhook, EventoMensagem, processar_evento
@@ -62,37 +62,73 @@ class ClienteQR:
         self._enderecos: OrderedDict[str, Any] = OrderedDict()
 
     # ------------------------------------------------------------- envio
-    async def _destinatario(self, telefone: str) -> Any:
-        """Endereço para onde responder.
+    async def _enviar(self, telefone: str, acao: str, envio: Any) -> str:
+        """Envia tentando os endereços possíveis do contato, na ordem útil.
 
-        Três caminhos, do mais confiável ao último recurso:
+        O WhatsApp aceita dois endereços por contato: o número
+        (``…@s.whatsapp.net``) e o LID (``…@lid``), e **recusa um deles**
+        dependendo de como aquela conversa foi estabelecida. Não há como saber
+        de antemão qual serve — nem a mensagem recebida diz, porque ela pode
+        chegar por um endereço e exigir o outro na resposta.
 
-        1. o endereço de onde a conversa veio, guardado ao receber a mensagem;
-        2. o LID correspondente ao número, consultado no servidor — necessário
-           porque ele recusa o envio para ``<numero>@s.whatsapp.net`` quando o
-           contato só é endereçável por LID;
-        3. o número puro, que ainda funciona para boa parte dos contatos.
+        Então tenta-se o mais provável, e a recusa é tratada como informação, não
+        como falha: o outro endereço entra em seguida. O que funcionar fica
+        guardado para as próximas mensagens daquele aluno.
+        """
+        digitos = _so_digitos(telefone)
+        if not digitos:
+            raise WhatsAppQRError(f"{acao}: telefone vazio.")
+
+        ultimo: Exception | None = None
+        async for jid in self._candidatos(digitos):
+            try:
+                resposta = await envio(jid)
+            except Exception as exc:  # noqa: BLE001 — a lib levanta tipos variados
+                ultimo = exc
+                log.debug("%s falhou em %s@%s: %s", acao, jid.User, jid.Server, exc)
+                continue
+            self._enderecos[digitos] = jid  # este funcionou; use nas próximas
+            self._enderecos.move_to_end(digitos)
+            return str(getattr(resposta, "ID", "") or "")
+
+        raise WhatsAppQRError(f"{acao}: {ultimo}") from ultimo
+
+    async def _candidatos(self, digitos: str) -> AsyncIterator[Any]:
+        """Endereços a tentar, produzidos sob demanda e sem repetição.
+
+        A consulta do LID só acontece se os anteriores falharem: quando o
+        endereço já conhecido funciona — o caso comum, numa conversa em
+        andamento — nenhuma ida ao servidor é paga.
         """
         from neonize.utils import build_jid
 
-        digitos = _so_digitos(telefone)
+        vistos: set[tuple[str, str]] = set()
+
+        def novo(jid: Any) -> bool:
+            chave = (str(getattr(jid, "User", "")), str(getattr(jid, "Server", "")))
+            if not chave[0] or chave in vistos:
+                return False
+            vistos.add(chave)
+            return True
+
         conhecido = self._enderecos.get(digitos)
-        if conhecido is not None:
-            return conhecido
+        if conhecido is not None and novo(conhecido):
+            yield conhecido
 
         numero = build_jid(digitos)
+        if novo(numero):
+            yield numero
+
         try:
-            lid = await self._cliente.get_lid_from_pn(numero)
-        except Exception as exc:  # noqa: BLE001 — sem LID, tenta pelo número
-            log.debug("Sem LID para %s (%s); enviando pelo número.", digitos, exc)
-            return numero
-        if lid is not None and str(getattr(lid, "User", "") or ""):
-            self._enderecos[digitos] = lid
-            return lid
-        return numero
+            lid = await self._cliente.get_lid_from_pn(build_jid(digitos))
+        except Exception as exc:  # noqa: BLE001 — nem todo contato tem LID
+            log.debug("Sem LID para %s: %s", digitos, exc)
+            return
+        if lid is not None and novo(lid):
+            yield lid
 
     def registrar_endereco(self, telefone: str, jid: Any) -> None:
-        """Guarda o endereço de uma conversa para responder no mesmo lugar."""
+        """Guarda o endereço de uma conversa como primeira tentativa de resposta."""
         if jid is None:
             return
         digitos = _so_digitos(telefone)
@@ -104,11 +140,9 @@ class ClienteQR:
             self._enderecos.popitem(last=False)
 
     async def send_text(self, to: str, text: str) -> str:
-        try:
-            resposta = await self._cliente.send_message(await self._destinatario(to), text)
-        except Exception as exc:  # noqa: BLE001 — a lib levanta tipos variados
-            raise WhatsAppQRError(f"Falha ao enviar texto: {exc}") from exc
-        return str(getattr(resposta, "ID", "") or "")
+        return await self._enviar(
+            to, "Falha ao enviar texto", lambda jid: self._cliente.send_message(jid, text)
+        )
 
     async def send_audio(self, to: str, audio: bytes, mime: str) -> str:
         """Envia como **nota de voz** (``ptt``), não como arquivo anexado.
@@ -116,11 +150,9 @@ class ClienteQR:
         É o formato que o tutor deve ter numa conversa: bolha com forma de onda,
         tocável direto. Combina com o OGG/Opus que a síntese já devolve.
         """
-        try:
-            resposta = await self._cliente.send_audio(await self._destinatario(to), audio, ptt=True)
-        except Exception as exc:  # noqa: BLE001
-            raise WhatsAppQRError(f"Falha ao enviar áudio: {exc}") from exc
-        return str(getattr(resposta, "ID", "") or "")
+        return await self._enviar(
+            to, "Falha ao enviar áudio", lambda jid: self._cliente.send_audio(jid, audio, ptt=True)
+        )
 
     # ---------------------------------------------------------- download
     async def download_media(self, media_id: str) -> tuple[bytes, str]:

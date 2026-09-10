@@ -56,10 +56,15 @@ class ClienteLibFalso:
             raise self._erro_lid
         return self._lid
 
+    #: Servidores que este dublê recusa, imitando o "no LID found" do servidor.
+    recusa: tuple[str, ...] = ()
+
     async def send_message(self, jid: Any, texto: str) -> Any:
         if self._erro is not None:
             raise self._erro
         self.destinos.append(jid)
+        if str(getattr(jid, "Server", "")) in self.recusa:
+            raise RuntimeError(f"no LID found for {jid.User}@{jid.Server} from server")
         self.textos.append((str(jid.User), texto))
         return SimpleNamespace(ID="wamid.enviado")
 
@@ -327,23 +332,21 @@ async def test_responde_no_endereco_de_onde_a_mensagem_veio() -> None:
     assert lib.consultas_lid == []  # não precisou perguntar ao servidor
 
 
-async def test_consulta_o_lid_quando_nao_conhece_a_conversa() -> None:
-    """O servidor recusa o envio pelo número quando o contato só tem LID.
-
-    Era isso que quebrava o envio: `no LID found for <numero>@s.whatsapp.net`.
-    """
-    lid = _jid("95288194760927", SERVIDOR_LID)
-    lib = ClienteLibFalso(lid=lid)
+async def test_nao_consulta_o_lid_quando_o_numero_funciona() -> None:
+    """A consulta só acontece se for preciso — ida ao servidor custa tempo."""
+    lib = ClienteLibFalso(lid=_jid("95288194760927", SERVIDOR_LID))
     cliente = ClienteQR(lib)
 
     await cliente.send_text(f"+{TELEFONE}", "oi")
 
-    assert lib.consultas_lid, "deveria ter consultado o LID"
-    assert lib.destinos[0] is lid
+    assert lib.textos == [(TELEFONE, "oi")]
+    assert lib.consultas_lid == [], "o número bastou; não havia o que consultar"
 
 
 async def test_lid_consultado_uma_vez_fica_guardado() -> None:
+    """Depois que o LID resolve o envio, ele vira a primeira tentativa."""
     lib = ClienteLibFalso(lid=_jid("95288194760927", SERVIDOR_LID))
+    lib.recusa = (SERVIDOR_TELEFONE,)  # força a consulta na primeira mensagem
     cliente = ClienteQR(lib)
 
     await cliente.send_text(TELEFONE, "primeira")
@@ -372,3 +375,59 @@ async def test_audio_tambem_usa_o_endereco_resolvido() -> None:
     await cliente.send_audio(TELEFONE, b"OggS", "audio/ogg; codecs=opus")
 
     assert lib.audios[0][0] == "95288194760927"
+
+
+# ----------------------------------------- recusa de endereço pelo servidor
+async def test_recusa_no_numero_faz_tentar_o_lid() -> None:
+    """O servidor recusa um dos endereços do contato; o outro precisa ser tentado.
+
+    Era o que faltava: a resposta era gerada e persistida, mas nunca chegava ao
+    aluno porque a recusa do primeiro endereço encerrava o envio.
+    """
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    lib = ClienteLibFalso(lid=lid)
+    lib.recusa = (SERVIDOR_TELEFONE,)  # o número é recusado, como no caso real
+    cliente = ClienteQR(lib)
+
+    identificador = await cliente.send_text(f"+{TELEFONE}", "Hey! How are you?")
+
+    assert identificador == "wamid.enviado"
+    assert lib.textos == [("95288194760927", "Hey! How are you?")]
+
+
+async def test_endereco_guardado_recusado_nao_impede_o_envio() -> None:
+    """O endereço da conversa recebida pode não servir para responder."""
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    lib = ClienteLibFalso(lid=lid)
+    lib.recusa = (SERVIDOR_TELEFONE,)
+    cliente = ClienteQR(lib)
+    # a mensagem chegou pelo número, mas a resposta por ele será recusada
+    cliente.registrar_endereco(TELEFONE, _jid(TELEFONE, SERVIDOR_TELEFONE))
+
+    await cliente.send_text(TELEFONE, "oi")
+
+    assert lib.textos[-1][0] == "95288194760927"
+
+
+async def test_endereco_que_funcionou_e_reaproveitado() -> None:
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    lib = ClienteLibFalso(lid=lid)
+    lib.recusa = (SERVIDOR_TELEFONE,)
+    cliente = ClienteQR(lib)
+
+    await cliente.send_text(TELEFONE, "primeira")
+    tentativas_ate_agora = len(lib.destinos)
+    await cliente.send_text(TELEFONE, "segunda")
+
+    # a segunda acerta de primeira, sem repetir o endereço recusado
+    assert len(lib.destinos) == tentativas_ate_agora + 1
+    assert lib.destinos[-1] is lid
+
+
+async def test_todos_os_enderecos_recusados_falha_com_o_motivo() -> None:
+    lib = ClienteLibFalso(erro_lid=RuntimeError("sem lid"))
+    lib.recusa = (SERVIDOR_TELEFONE, SERVIDOR_LID)
+    cliente = ClienteQR(lib)
+
+    with pytest.raises(WhatsAppQRError, match="no LID found"):
+        await cliente.send_text(TELEFONE, "oi")
