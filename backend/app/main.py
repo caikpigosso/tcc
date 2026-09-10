@@ -62,6 +62,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     ao_mostrar_qr=imprimir_qr,
                 )
             )
+
+            def _canal_encerrou(tarefa: asyncio.Task[None]) -> None:
+                """Sem isto, uma falha no canal some: ninguém aguarda a tarefa.
+
+                O erro ficaria guardado nela até o encerramento da aplicação, e o
+                sintoma seria só a ausência do QR Code — sem uma linha no log.
+                """
+                if tarefa.cancelled():
+                    return
+                erro = tarefa.exception()
+                if erro is not None:
+                    log.error("Canal do WhatsApp por QR Code caiu: %s", erro, exc_info=erro)
+
+            canal_qr.add_done_callback(_canal_encerrou)
             log.info(
                 "Canal do WhatsApp por QR Code iniciando (sessão %s).", settings.whatsapp_qr_sessao
             )

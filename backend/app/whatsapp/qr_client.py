@@ -178,13 +178,15 @@ async def escutar(
             "(no macOS, também 'brew install libmagic')."
         ) from exc
 
-    cliente_lib = NewAClient(nome_sessao, database=banco) if banco else NewAClient(nome_sessao)
+    # No cliente assíncrono o primeiro argumento **é** o arquivo da sessão — não
+    # existe parâmetro `database` (esse é do cliente síncrono).
+    cliente_lib = NewAClient(banco or nome_sessao)
     cliente = ClienteQR(cliente_lib)
 
     if ao_mostrar_qr is not None:
 
-        @cliente_lib.qr  # type: ignore[untyped-decorator]
-        def _qr(_: Any, dados: bytes) -> None:
+        @cliente_lib.event.qr  # type: ignore[untyped-decorator]
+        async def _qr(_: Any, dados: bytes) -> None:
             ao_mostrar_qr(dados)
 
     @cliente_lib.event(ConnectedEv)  # type: ignore[untyped-decorator]
