@@ -54,12 +54,12 @@ class ClienteQR:
         self._cliente = cliente
         #: media_id -> mensagem original, para o download posterior.
         self._midias: OrderedDict[str, Any] = OrderedDict()
-        #: telefone -> endereço de onde a conversa veio.
+        #: telefone -> endereços conhecidos daquele contato, na ordem a tentar.
         #:
-        #: O servidor pode recusar o envio para ``<numero>@s.whatsapp.net`` e
-        #: exigir o LID daquele contato. Responder no mesmo endereço em que a
-        #: mensagem chegou evita a consulta e é o caminho mais confiável.
-        self._enderecos: OrderedDict[str, Any] = OrderedDict()
+        #: O WhatsApp mantém dois endereços por contato (o número e o LID) e
+        #: recusa um deles conforme a conversa foi estabelecida. A mensagem
+        #: recebida revela os dois, então guardá-los evita consultar o servidor.
+        self._enderecos: OrderedDict[str, list[Any]] = OrderedDict()
 
     # ------------------------------------------------------------- envio
     async def _enviar(self, telefone: str, acao: str, envio: Any) -> str:
@@ -87,8 +87,7 @@ class ClienteQR:
                 ultimo = exc
                 log.debug("%s falhou em %s@%s: %s", acao, jid.User, jid.Server, exc)
                 continue
-            self._enderecos[digitos] = jid  # este funcionou; use nas próximas
-            self._enderecos.move_to_end(digitos)
+            self._promover(digitos, jid)  # este funcionou; tente-o primeiro
             return str(getattr(resposta, "ID", "") or "")
 
         raise WhatsAppQRError(f"{acao}: {ultimo}") from ultimo
@@ -111,9 +110,9 @@ class ClienteQR:
             vistos.add(chave)
             return True
 
-        conhecido = self._enderecos.get(digitos)
-        if conhecido is not None and novo(conhecido):
-            yield conhecido
+        for conhecido in self._enderecos.get(digitos, []):
+            if novo(conhecido):
+                yield conhecido
 
         numero = build_jid(digitos)
         if novo(numero):
@@ -122,22 +121,35 @@ class ClienteQR:
         try:
             lid = await self._cliente.get_lid_from_pn(build_jid(digitos))
         except Exception as exc:  # noqa: BLE001 — nem todo contato tem LID
-            log.debug("Sem LID para %s: %s", digitos, exc)
+            log.info("Não foi possível consultar o LID de %s: %s", digitos, exc)
             return
         if lid is not None and novo(lid):
             yield lid
 
-    def registrar_endereco(self, telefone: str, jid: Any) -> None:
-        """Guarda o endereço de uma conversa como primeira tentativa de resposta."""
-        if jid is None:
-            return
+    def registrar_endereco(self, telefone: str, jids: Any) -> None:
+        """Guarda os endereços conhecidos de um contato, na ordem de tentativa."""
         digitos = _so_digitos(telefone)
         if not digitos:
             return
-        self._enderecos[digitos] = jid
+        novos = jids if isinstance(jids, list) else [jids]
+        validos = [j for j in novos if j is not None and str(getattr(j, "User", "") or "")]
+        if not validos:
+            return
+        self._enderecos[digitos] = validos
         self._enderecos.move_to_end(digitos)
         while len(self._enderecos) > _LIMITE_MIDIAS:
             self._enderecos.popitem(last=False)
+
+    def _promover(self, digitos: str, jid: Any) -> None:
+        """Põe na frente o endereço que o servidor aceitou."""
+        restantes = [
+            j
+            for j in self._enderecos.get(digitos, [])
+            if (str(getattr(j, "User", "")), str(getattr(j, "Server", "")))
+            != (str(getattr(jid, "User", "")), str(getattr(jid, "Server", "")))
+        ]
+        self._enderecos[digitos] = [jid, *restantes]
+        self._enderecos.move_to_end(digitos)
 
     async def send_text(self, to: str, text: str) -> str:
         return await self._enviar(
@@ -220,13 +232,20 @@ def telefone_do_remetente(fonte: Any) -> str:
     return ""
 
 
-def endereco_de_origem(fonte: Any) -> Any:
-    """Endereço em que a conversa chegou — é para lá que a resposta volta."""
-    for campo in ("Chat", "Sender"):
+def enderecos_de_origem(fonte: Any) -> list[Any]:
+    """Todos os endereços que a mensagem recebida revela sobre o contato.
+
+    O protocolo carrega os dois endereços em paralelo: quando a conversa é
+    endereçada pelo número, o campo alternativo traz o LID; quando é endereçada
+    por LID, traz o número. Guardar os dois evita depender de uma consulta ao
+    servidor para descobrir por onde a resposta é aceita.
+    """
+    achados: list[Any] = []
+    for campo in ("Chat", "Sender", "SenderAlt"):
         jid = getattr(fonte, campo, None)
         if jid is not None and str(getattr(jid, "User", "") or ""):
-            return jid
-    return None
+            achados.append(jid)
+    return achados
 
 
 def evento_de_mensagem(ev: Any) -> tuple[EventoMensagem | None, Any]:
@@ -323,8 +342,8 @@ async def escutar(
         evento, com_midia = evento_de_mensagem(ev)
         if evento is None:
             return
-        origem = endereco_de_origem(getattr(getattr(ev, "Info", None), "MessageSource", None))
-        cliente.registrar_endereco(evento.telefone, origem)
+        origens = enderecos_de_origem(getattr(getattr(ev, "Info", None), "MessageSource", None))
+        cliente.registrar_endereco(evento.telefone, origens)
         if com_midia is not None:
             cliente.registrar_midia(evento.media_id or evento.whatsapp_message_id, com_midia)
         # Mesmo ponto de entrada do webhook: escopo de correlação, busca do

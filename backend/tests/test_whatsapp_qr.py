@@ -21,6 +21,7 @@ from app.whatsapp.qr_client import (
     ClienteQR,
     WhatsAppQRError,
     _so_digitos,
+    enderecos_de_origem,
     evento_de_mensagem,
     telefone_do_remetente,
 )
@@ -431,3 +432,48 @@ async def test_todos_os_enderecos_recusados_falha_com_o_motivo() -> None:
 
     with pytest.raises(WhatsAppQRError, match="no LID found"):
         await cliente.send_text(TELEFONE, "oi")
+
+
+# ------------------------------- endereços que a mensagem revela
+def test_mensagem_revela_numero_e_lid() -> None:
+    """O protocolo carrega os dois endereços; guardar ambos evita ir ao servidor.
+
+    Era o que faltava: quando a conversa chega pelo número, o LID vem no campo
+    alternativo — e é justamente ele que o servidor exige na resposta.
+    """
+    numero = _jid(TELEFONE, SERVIDOR_TELEFONE)
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    fonte = SimpleNamespace(Chat=numero, Sender=numero, SenderAlt=lid)
+
+    achados = enderecos_de_origem(fonte)
+
+    assert lid in achados, "o LID precisa entrar na lista de tentativas"
+    assert numero in achados
+
+
+async def test_lid_visto_na_mensagem_e_usado_sem_consultar_o_servidor() -> None:
+    lib = ClienteLibFalso(erro_lid=RuntimeError("no LID found"))
+    lib.recusa = (SERVIDOR_TELEFONE,)  # o servidor recusa o número, como no caso real
+    cliente = ClienteQR(lib)
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    cliente.registrar_endereco(TELEFONE, [_jid(TELEFONE, SERVIDOR_TELEFONE), lid])
+
+    await cliente.send_text(TELEFONE, "Hey there!")
+
+    assert lib.textos == [("95288194760927", "Hey there!")]
+    assert lib.consultas_lid == [], "o LID já veio na mensagem; nada a consultar"
+
+
+async def test_endereco_aceito_vai_para_a_frente_da_fila() -> None:
+    lib = ClienteLibFalso(erro_lid=RuntimeError("sem lid"))
+    lib.recusa = (SERVIDOR_TELEFONE,)
+    cliente = ClienteQR(lib)
+    lid = _jid("95288194760927", SERVIDOR_LID)
+    cliente.registrar_endereco(TELEFONE, [_jid(TELEFONE, SERVIDOR_TELEFONE), lid])
+
+    await cliente.send_text(TELEFONE, "primeira")
+    tentativas = len(lib.destinos)
+    await cliente.send_text(TELEFONE, "segunda")
+
+    assert len(lib.destinos) == tentativas + 1, "a segunda não repete o recusado"
+    assert lib.destinos[-1] is lid
