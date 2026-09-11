@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
@@ -83,6 +84,7 @@ class Usuario(Base):
     # Quando ligada, o tutor responde em áudio mesmo sem o aluno ter mandado áudio
     # (SPEC-RF01 §4) — é o que permite a sessão proativa do RF04 §7 sair em áudio.
     preferencia_audio: Mapped[bool] = mapped_column(default=False, nullable=False)
+    configuracao_voz_json: Mapped[str | None] = mapped_column(Text)
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -135,6 +137,7 @@ class SessaoEstudo(Base):
     __tablename__ = "sessoes_estudo"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    agente_id: Mapped[str] = mapped_column(String(36), nullable=False)
     usuario_id: Mapped[str] = mapped_column(
         ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False
     )
@@ -156,6 +159,13 @@ class SessaoEstudo(Base):
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["usuario_id", "agente_id"],
+            ["agentes_estudo.usuario_id", "agentes_estudo.id"],
+            name="fk_sessao_agente_dono",
+        ),
+        UniqueConstraint("usuario_id", "agente_id", "id", name="uq_sessao_escopo"),
+        Index("idx_sessoes_agente", "usuario_id", "agente_id", "data_agendada"),
         # Usado pelos jobs do scheduler: varrem por status e data.
         Index("idx_sessoes_pendentes", "status", "data_agendada"),
         # Usado pelo dashboard e pelo runner, que filtram pelo aluno. O PostgreSQL
@@ -178,6 +188,9 @@ class Mensagem(Base):
         Enum(TipoConteudo, name="tipo_conteudo", values_callable=_valores), nullable=False
     )
     conteudo_texto: Mapped[str | None] = mapped_column(Text)
+    idioma: Mapped[str | None] = mapped_column(String(10))
+    agente_origem: Mapped[str | None] = mapped_column(String(20))
+    categoria_correcao: Mapped[str | None] = mapped_column(String(20))
     url_audio: Mapped[str | None] = mapped_column(String(500))
     whatsapp_message_id: Mapped[str | None] = mapped_column(String(100), unique=True)
     enviada_em: Mapped[datetime] = mapped_column(

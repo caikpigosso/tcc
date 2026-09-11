@@ -28,3 +28,7 @@ Adotar **LangGraph** (v1.x) como orquestrador. O grafo é declarado em `backend/
 - (+) Nós puros facilitam testes unitários sem rede.
 - (−) Dependência do ecossistema LangChain (versões evoluem rápido; fixar versão em `pyproject.toml`).
 - (−) Curva de aprendizado maior que CrewAI.
+
+## Estado da implementação
+
+O grafo aceita um checkpointer opcional, mas o runner atual ainda o compila sem `PostgresSaver`. O histórico é persistido pela aplicação em `mensagens`. Checkpointing permanece parte da decisão arquitetural, não uma capacidade já habilitada em produção; ver `DAG.md` §6.

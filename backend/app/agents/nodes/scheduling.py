@@ -14,8 +14,13 @@ _PROMPT_SISTEMA = (
     "Extraia um agendamento de estudo da mensagem do aluno. Agora é {agora} (ISO 8601, com "
     'fuso). Responda SOMENTE um JSON: {{"data_hora": <ISO 8601 com fuso ou null>, '
     '"recorrencia": <"diaria"|"semanal"|null>, "topico": <str|null>, '
-    '"ambiguo": <bool>}}. Marque ambiguo=true se não for possível determinar dia E hora '
-    "(ex.: 'mais tarde', 'qualquer dia')."
+    '"ambiguo": <bool>}}. Resolva prazos relativos somando a duração completa ao instante '
+    "'agora', preservando o fuso e os segundos: 'daqui uns 10 min', 'em 10 minutos' e "
+    "'in 10 minutes' significam agora + 10 minutos, com ambiguo=false. Não é necessário "
+    "informar dia e hora explícitos nesses pedidos. 'Uns' ou 'cerca de' não impedem o "
+    "agendamento: use a quantidade indicada. Em durações compostas, some todas as unidades. "
+    "Marque ambiguo=true somente se não for possível deduzir um instante, como em "
+    "'mais tarde' ou 'qualquer dia', sem duração nem horário definidos."
 )
 
 _RECORRENCIAS = {"diaria", "semanal"}

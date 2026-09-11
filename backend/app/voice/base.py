@@ -1,4 +1,8 @@
-"""Contratos de voz: transcrição (STT) e síntese (TTS)."""
+"""Contratos de voz: transcrição (STT) e síntese (TTS).
+
+``language=""`` permite detecção automática; um código explícito informa o idioma
+ao provedor quando ele aceita essa opção.
+"""
 
 from __future__ import annotations
 

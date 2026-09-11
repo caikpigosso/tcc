@@ -32,6 +32,7 @@ from app.scheduler import (
     sessoes_atrasadas,
     sessoes_ociosas,
 )
+from tests.conftest import AGENTE_TESTE, agente_legado
 from tests.test_runner import AGORA
 
 
@@ -64,6 +65,7 @@ async def aluno(session: AsyncSession) -> Usuario:
         fuso_horario="America/Campo_Grande",
     )
     session.add(u)
+    session.add(agente_legado(u.id))
     await session.commit()
     return u
 
@@ -78,6 +80,7 @@ def _sessao(
     recorrencia: str | None = None,
 ) -> SessaoEstudo:
     return SessaoEstudo(
+        agente_id=AGENTE_TESTE,
         id=id_,
         usuario_id=usuario_id,
         data_agendada=AGORA - agendada_ha,
@@ -429,6 +432,7 @@ async def test_relogio_padrao_e_o_de_agora(session: AsyncSession, aluno: Usuario
     """Sem ``agora`` explícito, o job usa o relógio do sistema (data antiga expira)."""
     session.add(
         SessaoEstudo(
+            agente_id=AGENTE_TESTE,
             id="s-antiga",
             usuario_id=aluno.id,
             data_agendada=datetime.now(timezone.utc) - timedelta(days=2),

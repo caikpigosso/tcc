@@ -18,7 +18,23 @@ app.config.Settings.model_config["env_file"] = None
 import pytest  # noqa: E402
 
 from app.agents.state import AgentState, estado_inicial  # noqa: E402
+from app.db import AgenteEstudo  # noqa: E402
 from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM  # noqa: E402
+
+#: Agente a que pertencem as sessões dos testes. Desde a ADR-010 toda sessão
+#: aponta para um agente de estudo; os testes usam o professor legado.
+AGENTE_TESTE = "ag-teste"
+
+
+def agente_legado(usuario_id: str, *, id_: str = AGENTE_TESTE, idioma: str = "en") -> AgenteEstudo:
+    """Professor legado do aluno, equivalente ao que a migration 0007 cria."""
+    return AgenteEstudo(
+        id=id_,
+        usuario_id=usuario_id,
+        nome="Professor",
+        identificador="professor",
+        idioma=idioma,
+    )
 
 
 class LLMStub:

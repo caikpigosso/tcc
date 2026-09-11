@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, TypedDict
 
+from app.voice.preferences import AgenteVoz, ConfiguracaoVoz, PerfilVoz
+
 Intencao = Literal["conversar", "agendar", "nao_entendi", "enviar_url", "encerrar"]
 Modo = Literal["reativo", "proativo"]
 TipoResposta = Literal["texto", "audio", "correcao"]
@@ -20,6 +22,7 @@ class Turno:
     papel: Literal["aluno", "agente"]
     texto: str
     era_audio: bool = False
+    idioma: str | None = None
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,12 @@ class Resposta:
 
     tipo: TipoResposta
     texto: str  # para 'audio', é o texto que será sintetizado
+    mensagem_id: str | None = None
+    sessao_id: str | None = None
+    idioma: str | None = None
+    agente_origem: AgenteVoz | None = None
+    perfil_voz: PerfilVoz | None = None
+    voz_configurada: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,8 +75,11 @@ class AgentState(TypedDict, total=False):
     mensagem_texto: str
     mensagem_era_audio: bool
     historico: list[Turno]
+    memoria_dia: list[Turno]
     ultimo_audio_agente: str | None
     preferencia_audio: bool
+    configuracao_voz: ConfiguracaoVoz | None
+    voz_configuracao_invalida: bool
 
     # --- produzido pelos nós --------------------------------------------
     intencao: Intencao
@@ -79,6 +91,7 @@ class AgentState(TypedDict, total=False):
     correcao_texto: str | None
     resposta_texto: str | None
     resposta_em_audio: bool
+    respostas_segmentadas: list[Resposta] | None
 
     # --- saída ----------------------------------------------------------
     respostas: list[Resposta]
@@ -94,8 +107,11 @@ def estado_inicial(
     mensagem_era_audio: bool = False,
     modo: Modo = "reativo",
     historico: list[Turno] | None = None,
+    memoria_dia: list[Turno] | None = None,
     ultimo_audio_agente: str | None = None,
     preferencia_audio: bool = False,
+    configuracao_voz: ConfiguracaoVoz | None = None,
+    voz_configuracao_invalida: bool = False,
 ) -> AgentState:
     """Constrói um estado de entrada válido com defaults seguros."""
     return AgentState(
@@ -107,8 +123,11 @@ def estado_inicial(
         mensagem_texto=mensagem_texto,
         mensagem_era_audio=mensagem_era_audio,
         historico=historico or [],
+        memoria_dia=memoria_dia or [],
         ultimo_audio_agente=ultimo_audio_agente,
         preferencia_audio=preferencia_audio,
+        configuracao_voz=configuracao_voz,
+        voz_configuracao_invalida=voz_configuracao_invalida,
         agendamento=None,
         url_enviada=None,
         contexto_rag=[],
@@ -117,5 +136,6 @@ def estado_inicial(
         correcao_texto=None,
         resposta_texto=None,
         resposta_em_audio=False,
+        respostas_segmentadas=None,
         respostas=[],
     )

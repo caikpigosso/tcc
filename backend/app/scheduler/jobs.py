@@ -32,12 +32,14 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any, Protocol, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import ColumnElement, CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.delivery import registrar_entrega
 from app.agents.runner import ServicosTurno, agora_utc, carregar_chaves, com_fuso, processar_turno
 from app.config import get_settings
 from app.db import (
@@ -178,6 +180,7 @@ async def _reagendar(session: AsyncSession, sessao: SessaoEstudo, agora: datetim
     session.add(
         SessaoEstudo(
             usuario_id=sessao.usuario_id,
+            agente_id=sessao.agente_id,
             data_agendada=proxima,
             status=StatusSessao.PENDENTE,
             topico_contexto=sessao.topico_contexto,
@@ -212,7 +215,7 @@ async def _disparar_uma(
             respostas,
             tts=deps.tts,
             chaves_voz=chaves.voz,
-            idioma=usuario.idioma_alvo,
+            on_sent=partial(registrar_entrega, session),
         )
     await _reagendar(session, sessao, agora)
     await session.commit()

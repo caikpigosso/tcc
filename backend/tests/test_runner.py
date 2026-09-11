@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from app.agents.delivery import registrar_entrega
 from app.agents.runner import (
     MSG_SEM_TOKEN,
     ServicosTurno,
@@ -37,6 +39,8 @@ from app.db import (
     Usuario,
 )
 from app.llm.base import RespostaLLM
+from app.whatsapp.client import enviar_respostas
+from tests.conftest import AGENTE_TESTE, agente_legado
 
 AGORA = datetime(2026, 9, 10, 15, 0, tzinfo=timezone.utc)
 
@@ -133,6 +137,7 @@ async def usuario(session: AsyncSession, settings: Settings) -> Usuario:
         fuso_horario="America/Campo_Grande",
     )
     session.add(u)
+    session.add(agente_legado(u.id))
     await session.flush()
     cipher = TokenCipher(settings.master_key)
     session.add(
@@ -193,6 +198,12 @@ async def test_turno_de_texto_ponta_a_ponta(
     assert [r.tipo for r in respostas] == ["correcao", "texto"]
     assert len(grafo.estados) == 1
     assert grafo.estados[0]["mensagem_texto"] == "I has eat lunch"
+    await enviar_respostas(
+        ClienteFalso(),
+        usuario.telefone_whatsapp,
+        respostas,
+        on_sent=partial(registrar_entrega, session),
+    )
 
     mensagens = await _mensagens(session)
     assert [(m.remetente, m.tipo_conteudo) for m in mensagens] == [
@@ -217,6 +228,12 @@ async def test_idempotencia_ignora_reenvio_da_meta(
     primeira = await processar_turno(
         session, usuario, texto="hello", whatsapp_message_id="wamid.repetido", servicos=svc
     )
+    await enviar_respostas(
+        ClienteFalso(),
+        usuario.telefone_whatsapp,
+        primeira,
+        on_sent=partial(registrar_entrega, session),
+    )
     segunda = await processar_turno(
         session, usuario, texto="hello", whatsapp_message_id="wamid.repetido", servicos=svc
     )
@@ -231,6 +248,7 @@ async def test_reaproveita_sessao_ativa_recente(
     session: AsyncSession, usuario: Usuario, servicos: Callable[..., ServicosTurno]
 ) -> None:
     sessao = SessaoEstudo(
+        agente_id=AGENTE_TESTE,
         id="s-ativa",
         usuario_id=usuario.id,
         data_agendada=AGORA - timedelta(minutes=20),
@@ -248,11 +266,17 @@ async def test_reaproveita_sessao_ativa_recente(
     )
     await session.commit()
 
-    await processar_turno(
+    respostas = await processar_turno(
         session,
         usuario,
         texto="tudo bem?",
         servicos=servicos(GrafoFalso({"respostas": [Resposta(tipo="texto", texto="All good!")]})),
+    )
+    await enviar_respostas(
+        ClienteFalso(),
+        usuario.telefone_whatsapp,
+        respostas,
+        on_sent=partial(registrar_entrega, session),
     )
 
     assert await _contar(session, SessaoEstudo) == 1
@@ -264,6 +288,7 @@ async def test_abre_sessao_nova_apos_janela_de_inatividade(
 ) -> None:
     session.add(
         SessaoEstudo(
+            agente_id=AGENTE_TESTE,
             id="s-velha",
             usuario_id=usuario.id,
             data_agendada=AGORA - timedelta(hours=3),
@@ -299,6 +324,7 @@ async def test_historico_em_ordem_e_ultimo_audio_do_agente(
 ) -> None:
     session.add(
         SessaoEstudo(
+            agente_id=AGENTE_TESTE,
             id="s-hist",
             usuario_id=usuario.id,
             data_agendada=AGORA - timedelta(minutes=10),
@@ -321,6 +347,7 @@ async def test_historico_em_ordem_e_ultimo_audio_do_agente(
                 tipo_conteudo=tipo,
                 conteudo_texto=texto,
                 enviada_em=AGORA - timedelta(minutes=atras),
+                whatsapp_message_id=f"wamid.historico{atras}",
             )
         )
     await session.commit()
@@ -408,6 +435,12 @@ async def test_aluno_sem_token_recebe_orientacao(
 
     assert [r.texto for r in respostas] == [MSG_SEM_TOKEN]
     assert grafo.estados == []  # o grafo nem foi invocado
+    await enviar_respostas(
+        ClienteFalso(),
+        sem_token.telefone_whatsapp,
+        respostas,
+        on_sent=partial(registrar_entrega, session),
+    )
     # A orientação também fica no histórico do aluno.
     mensagens = await _mensagens(session)
     assert mensagens[-1].remetente is Remetente.AGENTE
@@ -418,6 +451,7 @@ async def test_modo_proativo_nao_persiste_mensagem_do_aluno(
     session: AsyncSession, usuario: Usuario, servicos: Callable[..., ServicosTurno]
 ) -> None:
     sessao = SessaoEstudo(
+        agente_id=AGENTE_TESTE,
         id="s-proativa",
         usuario_id=usuario.id,
         data_agendada=AGORA,
@@ -439,6 +473,12 @@ async def test_modo_proativo_nao_persiste_mensagem_do_aluno(
 
     assert [r.texto for r in respostas] == ["Hey! Ready to practice?"]
     assert grafo.estados[0]["modo"] == "proativo"
+    await enviar_respostas(
+        ClienteFalso(),
+        usuario.telefone_whatsapp,
+        respostas,
+        on_sent=partial(registrar_entrega, session),
+    )
     assert await _contar(session, Mensagem, remetente=Remetente.ALUNO) == 0
     assert await _contar(session, Mensagem, remetente=Remetente.AGENTE) == 1
 

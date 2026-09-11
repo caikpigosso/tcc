@@ -1,8 +1,8 @@
 /** Cliente HTTP único: injeta JWT, trata erros e 401. */
 
 import type {
-  LoginIn, MaterialOut, MensagemOut, MetricasOut, Provedor, RegistroIn, ResumoOut,
-  SessaoIn, SessaoOut, TokenOut, TokenProvedorOut, UsuarioOut,
+  AgenteIn, AgenteOut, LoginIn, MaterialOut, MensagemOut, MetricasOut, Provedor, RegistroIn, ResumoOut,
+  SessaoIn, SessaoOut, TokenOut, TokenProvedorOut, UsuarioOut, CatalogoVoz, VozIn, VozOut,
 } from "./types";
 
 const BASE = "/api/v1";
@@ -50,10 +50,17 @@ export const api = {
   // perfil
   me: () => request<UsuarioOut>("GET", "/me"),
   patchMe: (d: Partial<UsuarioOut>) => request<UsuarioOut>("PATCH", "/me", d),
+  voz: () => request<VozOut>("GET", "/voz"),
+  catalogoVoz: () => request<CatalogoVoz>("GET", "/voz/catalogo"),
+  salvarVoz: (d: VozIn) => request<VozOut>("PUT", "/voz", d),
   // tokens
   tokens: () => request<TokenProvedorOut[]>("GET", "/tokens"),
   putToken: (p: Provedor, token: string) => request<TokenProvedorOut>("PUT", `/tokens/${p}`, { token }),
   deleteToken: (p: Provedor) => request<void>("DELETE", `/tokens/${p}`),
+  // agentes
+  agentes: () => request<AgenteOut[]>("GET", "/agentes"),
+  criarAgente: (d: AgenteIn) => request<AgenteOut>("POST", "/agentes", d),
+  arquivarAgente: (id: string) => request<void>("DELETE", `/agentes/${id}`),
   // sessões
   sessoes: () => request<SessaoOut[]>("GET", "/sessoes"),
   criarSessao: (d: SessaoIn) => request<SessaoOut>("POST", "/sessoes", d),

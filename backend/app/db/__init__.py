@@ -1,5 +1,15 @@
 """Camada de persistência (SQLAlchemy async)."""
 
+from app.db.agent_models import (
+    AgenteEstudo,
+    AgenteMaterial,
+    ConviteEstudo,
+    MemoriaSessao,
+    RoteamentoConversa,
+    StatusConvite,
+    StatusMemoria,
+    TipoAgente,
+)
 from app.db.base import Base
 from app.db.models import (
     ConfiguracaoAPI,
@@ -15,6 +25,14 @@ from app.db.models import (
 from app.db.session import SessionLocal, engine, get_session
 
 __all__ = [
+    "AgenteEstudo",
+    "AgenteMaterial",
+    "ConviteEstudo",
+    "MemoriaSessao",
+    "RoteamentoConversa",
+    "StatusConvite",
+    "StatusMemoria",
+    "TipoAgente",
     "Base",
     "ConfiguracaoAPI",
     "MaterialContexto",

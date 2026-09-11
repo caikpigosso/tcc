@@ -73,7 +73,34 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .barra-preenchida.agora { background: var(--dark); }
 
 /* O painel encolhe: a barra lateral vira uma faixa e os cartões empilham. */
+.voz-page { min-width: 0; }
+.voz-form { border: 0; padding: 0; margin: 0; min-width: 0; }
+.voz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.voz-grid > .card { min-width: 0; }
+.voz-grid .field { min-width: 0; }
+.voz-grid input, .voz-grid select { width: 100%; min-width: 0; }
+.voz-politicas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.voz-switch { display: flex; gap: 8px; align-items: center; font-weight: 600; cursor: pointer; }
+.voz-switch input { width: 20px; height: 20px; accent-color: var(--dark); }
+.voz-help, .voz-status { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.voz-status p { margin: 8px 0; }
+.voz-link { text-decoration: underline; text-underline-offset: 4px; }
+.voz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.voz-success { color: var(--ok); font-size: 14px; }
+.voz-page :is(button, input, select, a):focus-visible { outline: 2px solid var(--dark); outline-offset: 2px; }
+.voz-page .btn:hover:not(:disabled) { border-color: var(--text); }
+.agentes-page { min-width: 0; }
+.agente-form { border: 0; padding: 0; margin: 0; min-width: 0; }
+.agentes-lista { list-style: none; margin: 0; padding: 0; }
+.agentes-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.agentes-lista li:last-child { border-bottom: none; }
+.agente-nome { font-weight: 600; overflow-wrap: anywhere; }
+.agentes-lista .btn { margin-left: auto; }
+.acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+.agentes-page :is(button, input, select, a):focus-visible { outline: 2px solid var(--dark); outline-offset: 2px; }
+.agentes-page .btn:hover:not(:disabled) { border-color: var(--text); }
 @media (max-width: 720px) {
+  .voz-grid, .voz-politicas { grid-template-columns: minmax(0, 1fr); }
   .body { flex-direction: column; }
   .sidebar { width: auto; border-right: none; border-bottom: 1px solid var(--line); flex-direction: row; overflow-x: auto; padding: 0; }
   .sidebar a { padding: 12px 14px; border-left: none; border-bottom: 3px solid transparent; white-space: nowrap; }

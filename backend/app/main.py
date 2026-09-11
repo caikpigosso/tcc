@@ -16,6 +16,7 @@ from app.api import router as api_router
 from app.config import get_settings
 from app.observabilidade import MiddlewareCorrelacao, configurar_logging
 from app.whatsapp import router as whatsapp_router
+from app.whatsapp.client import ClienteMensagens
 
 # Logging antes de tudo: qualquer evento emitido durante a subida já sai no formato
 # configurado (JSON ou legível — ver ``app/observabilidade.py``).
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # WhatsApp Web e atende as mensagens. No modo `meta` nada disso roda — quem
     # recebe é o webhook HTTP.
     canal_qr: asyncio.Task[None] | None = None
+    cliente_qr: ClienteMensagens | None = None
     if settings.usa_qr:
         try:
             from app.whatsapp.qr_client import ClienteQR, escutar, imprimir_qr
@@ -54,12 +56,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
                 return DependenciasWebhook(cliente=cliente)
 
+            def _conectou(cliente: ClienteQR) -> None:
+                nonlocal cliente_qr
+                cliente_qr = cliente
+
+            def _desconectou() -> None:
+                nonlocal cliente_qr
+                cliente_qr = None
+
             canal_qr = asyncio.create_task(
                 escutar(
                     _deps_qr,
                     nome_sessao=settings.whatsapp_qr_sessao,
                     banco=settings.whatsapp_qr_banco or None,
                     ao_mostrar_qr=imprimir_qr,
+                    ao_conectar=_conectou,
+                    ao_desconectar=_desconectou,
                 )
             )
 
@@ -69,6 +81,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 O erro ficaria guardado nela até o encerramento da aplicação, e o
                 sintoma seria só a ausência do QR Code — sem uma linha no log.
                 """
+                _desconectou()
                 if tarefa.cancelled():
                     return
                 erro = tarefa.exception()
@@ -93,17 +106,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             INTERVALO_EXPIRACAO_SEGUNDOS,
             INTERVALO_RETOMADA_SEGUNDOS,
             AvisoMaterial,
+            DependenciasDisparo,
             DependenciasMaterial,
             avisar_materiais_com_erro,
             disparar_sessoes_pendentes,
             expirar_sessoes_ociosas,
             retomar_materiais_travados,
         )
-        from app.whatsapp.client import WhatsAppClient
+        from app.whatsapp.client import WhatsAppClient, WhatsAppError
+
+        cliente_meta = None if settings.usa_qr else WhatsAppClient(settings)
+
+        def _cliente_disponivel() -> ClienteMensagens | None:
+            if settings.usa_qr:
+                if canal_qr is None or canal_qr.done():
+                    return None
+                return cliente_qr
+            return cliente_meta
 
         async def _tick() -> None:
+            cliente = _cliente_disponivel()
+            if cliente is None:
+                log.warning("Disparo adiado: canal do WhatsApp indisponível.")
+                return
             async with SessionLocal() as session:
-                await disparar_sessoes_pendentes(session)
+                await disparar_sessoes_pendentes(session, deps=DependenciasDisparo(cliente=cliente))
 
         async def _tick_expiracao() -> None:
             async with SessionLocal() as session:
@@ -112,10 +139,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # RF05 §5: a URL que falha precisa chegar a quem mandou o link, não só ao
         # dashboard. O scheduler não conhece WhatsApp; é aqui que o protocolo de
         # aviso ganha um canal de verdade.
-        cliente_avisos = WhatsAppClient(settings)
-
         async def _enviar_aviso(aviso: AvisoMaterial) -> None:
-            await cliente_avisos.send_text(aviso.telefone, aviso.texto)
+            cliente = _cliente_disponivel()
+            if cliente is None:
+                raise WhatsAppError("Canal do WhatsApp indisponível para o aviso.")
+            await cliente.send_text(aviso.telefone, aviso.texto)
 
         deps_material = DependenciasMaterial(avisar=_enviar_aviso)
 
@@ -124,6 +152,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await retomar_materiais_travados(session, deps=deps_material)
 
         async def _tick_avisos() -> None:
+            if _cliente_disponivel() is None:
+                log.warning("Avisos adiados: canal do WhatsApp indisponível.")
+                return
             async with SessionLocal() as session:
                 await avisar_materiais_com_erro(session, deps=deps_material)
 

@@ -14,6 +14,7 @@ Para o desenho do sistema, ver `ARCHITECTURE.md`; para o grafo de agentes,
 | Node | 18+ | para o dashboard |
 | Docker | qualquer | só para o Postgres; dá para usar um Postgres próprio |
 | `libmagic` | — | **só** se for usar o canal por QR Code (§5.2) |
+| `ffmpeg` e `ffprobe` | — | áudio no canal QR; ambos vêm no pacote `ffmpeg` (§5.2) |
 
 O projeto **não roda em Python 3.9**. Se `make setup` reclamar que não achou
 interpretador, instale um (`brew install python@3.13`) ou aponte o seu:
@@ -41,7 +42,7 @@ Ficam de fora do `make setup` porque são pesados e nem todo mundo precisa:
 
 ```bash
 make setup-embeddings     # RAG local: torch, ~2 GB + ~640 MB de modelo no 1º uso
-make setup-whatsapp-qr    # canal por QR Code; exige libmagic no sistema
+make setup-whatsapp-qr    # canal por QR Code; exige libmagic e ffmpeg no sistema
 ```
 
 ---
@@ -148,7 +149,7 @@ WHATSAPP_PHONE_NUMBER_ID=...
 **Modo `qr`** dispensa tudo isso — é o que torna a demonstração viável:
 
 ```bash
-brew install libmagic          # ou: apt install libmagic1
+brew install libmagic ffmpeg   # ou: sudo apt install libmagic1 ffmpeg
 make setup-whatsapp-qr
 # no .env:
 #   WHATSAPP_MODO=qr
@@ -158,6 +159,11 @@ make dev                       # o QR aparece no terminal
 
 O pareamento é pedido uma vez; reinícios reconectam sozinhos. Para trocar de
 número, apague o arquivo da sessão.
+
+O Neonize usa `ffprobe` para ler a duração do áudio antes de montar a mensagem.
+Confira `ffmpeg -version` e `ffprobe -version` no mesmo ambiente que inicia o
+backend. O `make setup-whatsapp-qr` avisa se os executáveis estiverem ausentes,
+mas não instala pacotes do sistema. Se alterar o `PATH`, reinicie o backend.
 
 > **Use um chip separado.** O canal contraria os Termos de Serviço do WhatsApp e
 > o número pode ser bloqueado sem aviso, inclusive durante a apresentação. O
@@ -293,6 +299,7 @@ e-mail e nome. Só identificadores e métricas.
 | RAG nunca traz contexto | limiar incompatível com o modelo — §5.1 |
 | Aluno não recebe resposta | nenhum provedor com chave **e** modelo configurados — §5.3 |
 | Canal por QR não inicia | falta `libmagic` no sistema — §5.2 |
+| TTS retorna HTTP 200, mas o QR falha com `ffprobe: command not found` | falta o pacote `ffmpeg` ou seus executáveis no `PATH` do backend — §5.2; a síntese funcionou, mas o envio não foi confirmado |
 | `no LID found for <numero>@s.whatsapp.net` | o WhatsApp conhece o contato noutra grafia (com/sem o nono dígito) ou só por LID; o envio tenta as alternativas sozinho — se persistir, confira o número cadastrado |
 | Mensagem chega mas o aluno não é encontrado | o telefone cadastrado precisa bater com o que envia, em E.164 (`+55DDNÚMERO`) |
 | Erro de conexão com o banco | `make db-up` e depois `make migrate` |

@@ -20,12 +20,14 @@ import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.delivery import registrar_entrega
 from app.agents.runner import ChavesAluno, ServicosTurno, carregar_chaves, processar_turno
 from app.config import get_settings
 from app.db import SessionLocal, Usuario
@@ -277,7 +279,7 @@ async def _atender(
         respostas,
         tts=deps.tts,
         chaves_voz=chaves.voz,
-        idioma=usuario.idioma_alvo,
+        on_sent=partial(registrar_entrega, session),
     )
 
 
@@ -310,7 +312,7 @@ async def _transcrever(
         return MSG_SEM_STT, ""
     try:
         audio, mime = await cliente.download_media(evento.media_id)
-        texto = await stt.transcribe(audio, mime, language=usuario.idioma_alvo, api_key=chave)
+        texto = await stt.transcribe(audio, mime, language="", api_key=chave)
     except Exception as exc:
         log.warning("Falha ao transcrever áudio (%s).", type(exc).__name__)
         return MSG_AUDIO_FALHOU, ""

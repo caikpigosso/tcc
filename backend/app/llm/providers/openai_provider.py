@@ -17,7 +17,7 @@ from typing import Any, Final
 
 import httpx
 
-from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM
+from app.llm.base import LLMError, Mensagem, Perfil, RespostaLLM, RespostaLLMVazia
 
 BASE_OPENAI: Final = "https://api.openai.com/v1"
 
@@ -270,7 +270,9 @@ class ChatCompletionsProvider:
         primeira = primeira if isinstance(primeira, dict) else {}
         mensagem = primeira.get("message")
         conteudo = mensagem.get("content") if isinstance(mensagem, dict) else None
-        if not isinstance(conteudo, str) or not conteudo.strip():
+        if conteudo is None or (isinstance(conteudo, str) and not conteudo.strip()):
+            raise RespostaLLMVazia(self.nome, "resposta sem conteúdo de texto")
+        if not isinstance(conteudo, str):
             raise LLMError(self.nome, "resposta sem conteúdo de texto")
 
         uso = dados.get("usage")

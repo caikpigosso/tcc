@@ -1,18 +1,18 @@
 """Execução de um turno completo de conversa (RF01, RF02, RF04).
 
 Ponte entre as bordas (webhook do WhatsApp, scheduler) e o grafo LangGraph.
-É o **único** arquivo de ``app/agents/`` que fala com o banco: os nós continuam
-puros e recebem tudo por injeção via ``config["configurable"]``.
+Runner, memória e confirmação de entrega acessam o banco; os nós continuam
+puros e recebem serviços por injeção via ``config["configurable"]``.
 
 Responsabilidades de :func:`processar_turno`, na ordem:
 
 1. descartar reenvios da Meta pelo ``whatsapp_message_id`` (idempotência);
 2. resolver a sessão de estudo ativa (ou abrir uma nova após a janela de inatividade);
-3. montar histórico e ``ultimo_audio_agente`` a partir das mensagens da sessão;
+3. montar histórico, memória do dia e ``ultimo_audio_agente``;
 4. persistir a mensagem recebida;
 5. montar o ``LLMRouter`` com os tokens do aluno descriptografados;
 6. invocar o grafo;
-7. persistir o agendamento extraído (RF04) e as respostas do agente;
+7. persistir o agendamento extraído (RF04);
 8. devolver as respostas para quem for enviá-las.
 
 O envio ao WhatsApp **não** acontece aqui: este módulo devolve a lista de
@@ -24,15 +24,19 @@ from __future__ import annotations
 
 import importlib
 import logging
+import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.graph import construir_grafo
+from app.agents.identity import garantir_identidades
+from app.agents.memory import carregar_memoria_dia
+from app.agents.segments import resposta_segura, snapshot_configuracao
 from app.agents.services import RAGService, TarefasEmSegundoPlano
 from app.agents.state import Agendamento, Modo, Resposta, Turno, estado_inicial
 from app.config import Settings, get_settings
@@ -46,7 +50,7 @@ from app.db import (
     TipoConteudo,
     Usuario,
 )
-from app.llm.base import EmbeddingProvider, LLMProvider
+from app.llm.base import EmbeddingProvider, LLMError, LLMProvider
 from app.llm.router import LLMRouter, SemProvedorDisponivel
 from app.observabilidade import medir_turno
 
@@ -66,12 +70,6 @@ MSG_SEM_TOKEN = (
     "Entre no painel do AILang, abra a aba Tokens e cadastre a chave de um provedor "
     "(OpenAI, Anthropic ou DeepSeek). Assim que salvar, é só me chamar aqui."
 )
-
-_TIPO_MENSAGEM: dict[str, TipoConteudo] = {
-    "texto": TipoConteudo.TEXTO,
-    "audio": TipoConteudo.AUDIO,
-    "correcao": TipoConteudo.CORRECAO,
-}
 
 
 def agora_utc() -> datetime:
@@ -245,6 +243,7 @@ async def resolver_sessao(
 
     nova = SessaoEstudo(
         usuario_id=usuario.id,
+        agente_id=(await garantir_identidades(session, usuario)).id,
         data_agendada=agora,
         status=StatusSessao.EM_ANDAMENTO,
     )
@@ -264,6 +263,11 @@ async def _carregar_historico(session: AsyncSession, sessao_id: str) -> list[Tur
         .where(
             Mensagem.sessao_id == sessao_id,
             Mensagem.tipo_conteudo != TipoConteudo.CORRECAO,
+            or_(
+                Mensagem.remetente != Remetente.AGENTE,
+                Mensagem.tipo_conteudo != TipoConteudo.AUDIO,
+                func.length(func.trim(Mensagem.whatsapp_message_id)) > 0,
+            ),
         )
         .order_by(Mensagem.enviada_em.desc(), Mensagem.id.desc())
         .limit(MAX_TURNOS_HISTORICO)
@@ -275,6 +279,7 @@ async def _carregar_historico(session: AsyncSession, sessao_id: str) -> list[Tur
             papel="aluno" if m.remetente is Remetente.ALUNO else "agente",
             texto=m.conteudo_texto or "",
             era_audio=m.tipo_conteudo is TipoConteudo.AUDIO,
+            idioma=m.idioma,
         )
         for m in mensagens
     ]
@@ -288,6 +293,7 @@ async def _ultimo_audio_agente(session: AsyncSession, sessao_id: str) -> str | N
             Mensagem.sessao_id == sessao_id,
             Mensagem.remetente == Remetente.AGENTE,
             Mensagem.tipo_conteudo == TipoConteudo.AUDIO,
+            func.length(func.trim(Mensagem.whatsapp_message_id)) > 0,
         )
         .order_by(Mensagem.enviada_em.desc(), Mensagem.id.desc())
         .limit(1)
@@ -303,7 +309,11 @@ async def _ja_processada(session: AsyncSession, whatsapp_message_id: str) -> boo
 
 
 def _persistir_agendamento(
-    session: AsyncSession, usuario: Usuario, agendamento: Agendamento | None
+    session: AsyncSession,
+    usuario: Usuario,
+    agendamento: Agendamento | None,
+    *,
+    agente_id: str,
 ) -> SessaoEstudo | None:
     """Grava a sessão pendente prometida ao aluno (RF04 §4).
 
@@ -314,6 +324,7 @@ def _persistir_agendamento(
         return None
     nova = SessaoEstudo(
         usuario_id=usuario.id,
+        agente_id=agente_id,
         data_agendada=com_fuso(agendamento.data_hora),
         status=StatusSessao.PENDENTE,
         topico_contexto=agendamento.topico,
@@ -349,6 +360,14 @@ async def processar_turno(
     svc = servicos or ServicosTurno()
     settings = svc.settings or get_settings()
     agora = com_fuso(svc.agora())
+    configuracao_voz, voz_configuracao_invalida = snapshot_configuracao(
+        usuario.configuracao_voz_json
+    )
+    idioma_materno, idioma_alvo, preferencia_audio = (
+        usuario.idioma_materno,
+        usuario.idioma_alvo,
+        usuario.preferencia_audio,
+    )
 
     if whatsapp_message_id and await _ja_processada(session, whatsapp_message_id):
         log.info("Evento %s já processado; reenvio ignorado.", whatsapp_message_id)
@@ -359,6 +378,7 @@ async def processar_turno(
     # O histórico é lido antes de gravar a mensagem nova: ela entra no estado
     # como `mensagem_texto`, não como turno anterior.
     historico = await _carregar_historico(session, sessao.id)
+    memoria_dia = await carregar_memoria_dia(session, usuario, sessao, agora=agora)
     ultimo_audio = await _ultimo_audio_agente(session, sessao.id)
 
     if modo == "reativo":
@@ -394,17 +414,20 @@ async def processar_turno(
             estado_inicial(
                 usuario_id=usuario.id,
                 sessao_id=sessao.id,
-                idioma_alvo=usuario.idioma_alvo,
-                idioma_materno=usuario.idioma_materno,
+                idioma_alvo=idioma_alvo,
+                idioma_materno=idioma_materno,
                 mensagem_texto=texto,
                 mensagem_era_audio=era_audio,
                 modo=modo,
                 historico=historico,
+                memoria_dia=memoria_dia,
                 ultimo_audio_agente=ultimo_audio,
                 # Preferência salva pelo aluno no painel: o nó `gerar_resposta` a
                 # combina com `mensagem_era_audio` (SPEC-RF01 §4) e é ela, sozinha,
                 # que decide o formato da sessão proativa (RF04 §7).
-                preferencia_audio=usuario.preferencia_audio,
+                preferencia_audio=preferencia_audio,
+                configuracao_voz=configuracao_voz,
+                voz_configuracao_invalida=voz_configuracao_invalida,
             ),
         )
         metricas.registrar_saida(
@@ -413,20 +436,12 @@ async def processar_turno(
             em_audio=any(r.tipo == "audio" for r in respostas),
         )
 
-    _persistir_agendamento(session, usuario, agendamento)
+    _persistir_agendamento(session, usuario, agendamento, agente_id=sessao.agente_id)
 
-    for ordem, resposta in enumerate(respostas, start=1):
-        session.add(
-            Mensagem(
-                sessao_id=sessao.id,
-                remetente=Remetente.AGENTE,
-                tipo_conteudo=_TIPO_MENSAGEM.get(resposta.tipo, TipoConteudo.TEXTO),
-                conteudo_texto=resposta.texto,
-                # Milissegundos crescentes garantem a ordem do histórico mesmo
-                # quando o banco não guarda precisão suficiente.
-                enviada_em=agora + timedelta(milliseconds=ordem),
-            )
-        )
+    respostas = [
+        replace(resposta, mensagem_id=str(uuid.uuid4()), sessao_id=sessao.id)
+        for resposta in respostas
+    ]
 
     if encerrou:
         sessao.status = StatusSessao.CONCLUIDA
@@ -458,6 +473,12 @@ async def _executar_grafo(
     except SemProvedorDisponivel:
         log.info("Nenhum provedor atendeu ao perfil pedido; respondendo com orientação.")
         return [Resposta(tipo="texto", texto=MSG_SEM_TOKEN)], None, False
+    except LLMError as exc:
+        log.warning(
+            "Grafo interrompido por %s; respondendo com aviso em texto.",
+            type(exc).__name__,
+        )
+        return [resposta_segura(estado, "apoio")], None, False
 
     respostas = cast(list[Resposta], list(saida.get("respostas") or []))
     agendamento = cast("Agendamento | None", saida.get("agendamento"))

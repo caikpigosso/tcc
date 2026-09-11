@@ -2,6 +2,7 @@
 
 **Requisito:** Sempre que o usuário cometer um erro gramatical ou de pronúncia (não nativa), o sistema deve enviar uma correção em texto antes de dar continuidade à conversa.
 **Status:** Aprovado
+**Atendimento atual:** correção textual implementada; avaliação acústica de pronúncia pendente.
 **Módulos:** `agents/nodes/correction.py`, `agents/nodes/output.py`
 
 ## Objetivo
@@ -10,9 +11,9 @@ Transformar cada erro do aluno em um micro-momento de aprendizado, sem quebrar a
 
 ## Regras de negócio
 
-1. A detecção roda sobre o texto do aluno (já transcrito, se áudio) no `idioma_alvo`.
+1. A detecção roda somente sobre a última mensagem do aluno no `idioma_alvo` (já transcrita, se áudio). Até quatro turnos anteriores servem apenas para contexto, nunca como origem de uma nova correção. Em mensagens mistas, não transforma o trecho materno em uma correção por tradução.
 2. Consideram-se erros: gramática, ortografia, concordância, preposição, ordem de palavras, e **construções não nativas** (ex.: tradução literal do português).
-3. **Não** disparar correção quando: mensagem ≤ 2 palavras; só emoji/pontuação; a mensagem é um comando (ex.: "agendar amanhã 19h"); a mensagem está no idioma materno (o aluno pediu ajuda).
+3. **Não** disparar correção quando: mensagem ≤ 2 palavras; só emoji/pontuação; a mensagem é um comando (ex.: "agendar amanhã 19h"); a mensagem está no idioma materno (o aluno pediu ajuda ou esclareceu o que quis dizer). Elipses e perguntas de retorno compreensíveis na conversa informal são aceitas; preferência de estilo não é erro obrigatório.
 4. Formato da correção (texto, no idioma materno do aluno, curto):
    ```
    ✏️ Correção
@@ -20,11 +21,26 @@ Transformar cada erro do aluno em um micro-momento de aprendizado, sem quebrar a
    Mais natural: "<versão corrigida>"
    <1 frase explicando o porquê>
    ```
-5. No máximo **um** bloco de correção por turno. Se houver vários erros, o LLM escolhe o mais relevante pedagogicamente e menciona brevemente os demais.
+5. No máximo **um** bloco de correção por turno. Se houver vários erros, o LLM escolhe o mais relevante pedagogicamente; os demais podem ser trabalhados em turnos posteriores.
 6. A correção é persistida em `mensagens` com `tipo_conteudo='correcao'`.
-7. Erros de **pronúncia** (áudio) só são apontados se a transcrição do STT vier com marcadores de baixa confiança ou se a palavra transcrita indicar troca fonética típica; caso contrário, tratam-se como erro textual.
+7. O contrato STT atual entrega somente texto, sem evidência acústica para avaliar **pronúncia**. O prompt proíbe inferir erros fonéticos, e o nó descarta resultados com categoria `pronuncia`, inclusive em mensagens originadas de áudio. Gramática e ortografia da transcrição continuam analisáveis; pronúncia requer uma futura integração de avaliação de áudio.
+8. A resposta do detector é validada com um modelo Pydantic estrito. JSON malformado, raiz que não seja objeto, booleano textual, campos com tipos inválidos ou correção em branco não geram feedback; a conversa continua pelo tutor.
+9. Rótulos do bloco seguem o idioma materno para pt/en/es/fr (incluindo variantes regionais). Nos demais idiomas, o bloco usa apenas os trechos com uma seta; a explicação continua sendo solicitada ao LLM no idioma materno.
+10. `trecho_original` é obrigatório para aceitar uma correção e deve ocorrer na mensagem atual, respeitando os limites de palavras. A comparação normaliza Unicode, aspas/apóstrofos tipográficos, caixa e espaços, mas não traduz nem reconstrói a frase. Trechos ausentes, vazios ou encontrados somente no histórico são descartados. Se o aluno repetir efetivamente o erro em uma nova tentativa, ele pode ser corrigido novamente.
+11. Com voz bilíngue configurada (ADR-008), a política `correcao` escolhe a língua da explicação e dos rótulos: alvo quando configurada como `alvo`; materno nos modos `materno` e `bilingue`. Trechos original e corrigido mantêm o idioma da citação. O bloco continua exclusivamente textual e anterior aos áudios, sem risadas ou outras marcações expressivas.
+12. A **categoria** da correção é persistida junto com o bloco, em `mensagens.categoria_correcao` (ADR-009). Hoje o runner tem `Correcao.categoria` em mãos e a descarta, o que torna impossível responder "onde eu erro mais" sem reprocessar texto. A coluna é nula fora das linhas `tipo_conteudo='correcao'`, e `pronuncia` não aparece nela enquanto valer a regra 7.
+
+Essa guarda controla o bloco de correção, não a semântica da resposta principal gerada pelo tutor. A repetição de explicações antigas dentro dessa resposta ainda foi observada na avaliação real; ver as limitações registradas em `SPEC-RF01-interacao-multimodal.md`.
 
 ## Fluxo
+
+Além das instruções ao avaliador, o filtro offline [Lingua](https://github.com/pemistahl/lingua-py)
+verifica o idioma do trecho original proposto. Quando a confiança no idioma materno
+é pelo menos 0,8 entre materno/alvo, a correção é descartada. Isso preserva uma tentativa
+em inglês dentro de uma mensagem portuguesa. Ajustes apenas de espaçamento não são
+feedback pedagógico. Idiomas iguais, códigos não suportados e trechos ambíguos não são
+bloqueados por esse filtro; a avaliação continua dependendo do LLM. O filtro não avalia
+pronúncia e não faz chamadas externas. A dependência é instalada no setup do backend.
 
 `detectar_erro` → (`tem_erro`) → `gerar_correcao` → `recuperar_contexto` → `gerar_resposta` → `formatar_saida` (correção primeiro).
 
@@ -58,7 +74,15 @@ Prompt de detecção retorna JSON estrito com esses campos (usar `response_forma
 | T02.2 | "ok" | nó não chama LLM; `tem_erro=False` | `test_correction_node.py` |
 | T02.3 | "👍" | `tem_erro=False` | `test_correction_node.py` |
 | T02.4 | Turno com correção + resposta | `respostas[0].tipo == "correcao"` | `test_output_node.py` |
+| T02.5 | JSON com forma/tipos inválidos ou correção em branco | sem correção, sem exceção | `test_pedagogia_regressoes.py` |
+| T02.6 | Detector afirma erro de pronúncia sem análise acústica | resultado descartado | `test_pedagogia_regressoes.py` |
+| T02.7 | Aluno com idioma materno en-US | rótulos da correção em inglês | `test_pedagogia_regressoes.py` |
+| T02.8 | Explicação materna; detector devolve erro do histórico | grafo continua sem bloco de correção | `test_correcao_turno_atual.py` |
+| T02.9 | Trecho original ausente/vazio ou só parte de outra palavra | correção descartada | `test_correcao_turno_atual.py` |
+| T02.10 | Trecho atual com diferença de apóstrofo, caixa ou espaços | correção preservada, inclusive ao repetir uma tentativa | `test_correcao_turno_atual.py` |
+| T02.11 | Português apresentado pelo LLM como erro de inglês, ou mudança apenas de espaços | correção descartada pelo filtro local | `test_correcao_turno_atual.py` |
+| T02.12 | Mensagem mista com erro na tentativa em inglês | trecho inglês ainda recebe correção | `test_correcao_turno_atual.py` |
 
 ## Fora de escopo
 
-Avaliação de nível (CEFR), estatísticas de erros (fase 6).
+Avaliação de nível (CEFR). As estatísticas de erro deixam de estar fora de escopo com a persistência da categoria (regra 12): a agregação por janela de tempo alimenta a métrica do dashboard e o prompt do tutor. O que permanece fora é qualquer inferência de nível a partir dessas contagens.

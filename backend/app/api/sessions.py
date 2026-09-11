@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import SessaoIn, SessaoOut
 from app.auth.deps import CurrentUser
-from app.db import SessaoEstudo, StatusSessao, get_session
+from app.db import AgenteEstudo, SessaoEstudo, StatusSessao, TipoAgente, get_session
 
 router = APIRouter(prefix="/sessoes", tags=["sessoes"])
 
@@ -33,6 +33,15 @@ async def criar(
     usuario: CurrentUser,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> SessaoEstudo:
+    agente = await session.get(AgenteEstudo, dados.agente_id)
+    if (
+        agente is None
+        or agente.usuario_id != usuario.id
+        or not agente.ativo
+        or agente.tipo is not TipoAgente.ESTUDO
+    ):
+        # 409 também quando o id não existe: não revela agentes de outro aluno.
+        raise HTTPException(status.HTTP_409_CONFLICT, "Agente indisponível para agendamento.")
     s = SessaoEstudo(usuario_id=usuario.id, **dados.model_dump())
     session.add(s)
     await session.commit()

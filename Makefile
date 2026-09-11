@@ -26,6 +26,8 @@ setup: ## instala dependências do backend (venv) e do frontend
 setup-whatsapp-qr: ## instala o extra do canal por QR Code (ADR-006)
 	@command -v brew >/dev/null 2>&1 && brew list libmagic >/dev/null 2>&1 || \
 		echo ">> Falta libmagic no sistema: 'brew install libmagic' (macOS) ou 'apt install libmagic1'."
+	@{ command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; } || \
+		echo ">> Audio por QR exige ffmpeg e ffprobe no PATH: 'brew install ffmpeg' (macOS) ou 'apt install ffmpeg'."
 	$(PIP) install -e "backend[whatsapp-qr]"
 	@echo ">> Ative com WHATSAPP_MODO=qr no .env. Use um chip separado: o canal"
 	@echo "   nao e oficial e o numero pode ser bloqueado (ver docs/adr/ADR-006)."

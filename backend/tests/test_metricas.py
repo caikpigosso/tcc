@@ -33,6 +33,7 @@ from app.db import (
     Usuario,
     get_session,
 )
+from tests.conftest import AGENTE_TESTE
 
 # 2026-09-10 15:00 UTC = 11:00 em Campo_Grande (UTC-4). "Hoje", para o aluno
 # padrão destes testes, é 2026-09-10.
@@ -116,7 +117,10 @@ async def semear(
     """
     async with fabrica() as sessao:
         estudo = SessaoEstudo(
-            usuario_id=usuario_id, data_agendada=AGORA, status=StatusSessao.CONCLUIDA
+            agente_id=AGENTE_TESTE,
+            usuario_id=usuario_id,
+            data_agendada=AGORA,
+            status=StatusSessao.CONCLUIDA,
         )
         sessao.add(estudo)
         await sessao.flush()

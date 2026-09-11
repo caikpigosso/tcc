@@ -127,3 +127,69 @@ export interface MetricasOut {
   tendencia: TendenciaOut;
   serie: PontoDiarioOut[];
 }
+
+export type ProvedorVoz = "elevenlabs" | "fishaudio";
+export type PapelIdioma = "materno" | "alvo";
+export type PoliticaIdioma = PapelIdioma | "bilingue";
+export type AgenteVoz = "tutor" | "apoio" | "correcao";
+
+export interface PerfilVoz {
+  readonly provedor: ProvedorVoz;
+  readonly modelo: string;
+  readonly voice_id: string;
+  readonly idioma: string;
+}
+
+export interface ConfiguracaoVoz {
+  readonly ativo: boolean;
+  readonly materno: PerfilVoz | null;
+  readonly alvo: PerfilVoz | null;
+  readonly agentes: Readonly<Record<AgenteVoz, PoliticaIdioma>>;
+}
+
+export interface VozIn {
+  readonly idioma_materno: string;
+  readonly idioma_alvo: string;
+  readonly configuracao: ConfiguracaoVoz;
+}
+
+export interface ProntidaoVoz {
+  readonly pronto: boolean;
+  readonly motivo: string | null;
+}
+
+export interface VozOut extends VozIn {
+  readonly prontidao: Readonly<Record<PapelIdioma, ProntidaoVoz>>;
+}
+
+export interface ModeloVoz {
+  readonly id: string;
+  readonly nome: string;
+  readonly idiomas: readonly string[];
+  readonly recursos: readonly string[];
+}
+
+export interface CatalogoVoz {
+  readonly idiomas: readonly { readonly codigo: string; readonly nome: string }[];
+  readonly provedores: readonly {
+    readonly id: ProvedorVoz;
+    readonly nome: string;
+    readonly modelos: readonly ModeloVoz[];
+  }[];
+}
+
+/** Professor independente do aluno (ADR-010). O roteador é do mesmo tipo. */
+export interface AgenteOut {
+  readonly id: string;
+  readonly nome: string;
+  readonly identificador: string;
+  readonly idioma: string;
+  readonly tipo: "estudo" | "roteador";
+  readonly ativo: boolean;
+}
+
+export interface AgenteIn {
+  readonly nome: string;
+  readonly identificador: string;
+  readonly idioma: string;
+}

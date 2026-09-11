@@ -174,8 +174,11 @@ class ClienteQR:
         É o formato que o tutor deve ter numa conversa: bolha com forma de onda,
         tocável direto. Combina com o OGG/Opus que a síntese já devolve.
         """
+        mensagem = await self._cliente.build_audio_message(audio, ptt=True)
+        # A detecção da biblioteca omite codecs=opus, necessário no cliente móvel.
+        mensagem.audioMessage.mimetype = mime
         return await self._enviar(
-            to, "Falha ao enviar áudio", lambda jid: self._cliente.send_audio(jid, audio, ptt=True)
+            to, "Falha ao enviar áudio", lambda jid: self._cliente.send_message(jid, mensagem)
         )
 
     # ---------------------------------------------------------- download
@@ -332,6 +335,8 @@ async def escutar(
     nome_sessao: str = "ailang",
     banco: str | None = None,
     ao_mostrar_qr: Callable[[bytes], None] | None = None,
+    ao_conectar: Callable[[ClienteQR], None] | None = None,
+    ao_desconectar: Callable[[], None] | None = None,
 ) -> None:
     """Conecta pelo QR Code e atende as mensagens até ser cancelado.
 
@@ -344,7 +349,7 @@ async def escutar(
     """
     try:
         from neonize.aioze.client import NewAClient
-        from neonize.aioze.events import ConnectedEv, MessageEv
+        from neonize.aioze.events import ConnectedEv, DisconnectedEv, LoggedOutEv, MessageEv
     except ImportError as exc:  # pragma: no cover - depende do extra instalado
         raise WhatsAppQRError(
             "O canal por QR Code precisa do extra 'whatsapp-qr'. "
@@ -366,6 +371,15 @@ async def escutar(
     @cliente_lib.event(ConnectedEv)  # type: ignore[untyped-decorator]
     async def _conectado(_: Any, __: Any) -> None:
         log.info("Canal do WhatsApp conectado (pareado por QR Code).")
+        if ao_conectar is not None:
+            ao_conectar(cliente)
+
+    async def _desconectado(_: NewAClient, __: DisconnectedEv | LoggedOutEv) -> None:
+        if ao_desconectar is not None:
+            ao_desconectar()
+
+    cliente_lib.event(DisconnectedEv)(_desconectado)
+    cliente_lib.event(LoggedOutEv)(_desconectado)
 
     @cliente_lib.event(MessageEv)  # type: ignore[untyped-decorator]
     async def _mensagem(_: Any, ev: Any) -> None:

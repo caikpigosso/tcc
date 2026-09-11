@@ -73,7 +73,33 @@ class TokenProvedorOut(BaseModel):
     atualizado_em: datetime | None
 
 
+class AgenteIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=150)
+    identificador: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9._-]*$")
+    idioma: str = Field(min_length=2, max_length=10)
+
+
+class AgentePatch(BaseModel):
+    """Campos opcionais: só o que vier no corpo é alterado."""
+
+    nome: str | None = Field(default=None, min_length=1, max_length=150)
+    idioma: str | None = Field(default=None, min_length=2, max_length=10)
+
+
+class AgenteOut(BaseModel):
+    id: str
+    nome: str
+    identificador: str
+    idioma: str
+    tipo: str
+    ativo: bool
+
+    model_config = {"from_attributes": True}
+
+
 class SessaoIn(BaseModel):
+    # Obrigatório desde a ADR-010: todo agendamento aponta para um agente.
+    agente_id: str
     data_agendada: datetime
     topico_contexto: str | None = None
     recorrencia: Literal["diaria", "semanal"] | None = None
@@ -81,6 +107,7 @@ class SessaoIn(BaseModel):
 
 class SessaoOut(BaseModel):
     id: str
+    agente_id: str
     data_agendada: datetime
     status: str
     topico_contexto: str | None

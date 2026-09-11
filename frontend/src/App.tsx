@@ -9,6 +9,8 @@ import Tokens from "@/pages/Tokens";
 import Agendamentos from "@/pages/Agendamentos";
 import Materiais from "@/pages/Materiais";
 import Historico from "@/pages/Historico";
+import Voz from "@/pages/Voz";
+import Agentes from "@/pages/Agentes";
 
 export default function App() {
   return (
@@ -21,6 +23,8 @@ export default function App() {
             <Route element={<Layout />}>
               <Route index element={<Dashboard />} />
               <Route path="tokens" element={<Tokens />} />
+              <Route path="voz" element={<Voz />} />
+              <Route path="agentes" element={<Agentes />} />
               <Route path="agendamentos" element={<Agendamentos />} />
               <Route path="materiais" element={<Materiais />} />
               <Route path="historico" element={<Historico />} />

@@ -4,6 +4,8 @@ import { useAuth } from "@/hooks/useAuth";
 const MENU = [
   { to: "/", rotulo: "Dashboard", end: true },
   { to: "/tokens", rotulo: "Tokens de API" },
+  { to: "/voz", rotulo: "Voz e idiomas" },
+  { to: "/agentes", rotulo: "Agentes de estudo" },
   { to: "/agendamentos", rotulo: "Agendamentos" },
   { to: "/materiais", rotulo: "Materiais" },
   { to: "/historico", rotulo: "Histórico" },

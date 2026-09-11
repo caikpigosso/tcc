@@ -43,6 +43,7 @@ class ClienteLibFalso:
     ) -> None:
         self.textos: list[tuple[str, str]] = []
         self.audios: list[tuple[str, bytes, bool]] = []
+        self.mimes_audio: list[str] = []
         self.baixados: list[Any] = []
         self.destinos: list[Any] = []
         self.consultas_lid: list[Any] = []
@@ -60,20 +61,29 @@ class ClienteLibFalso:
     #: Servidores que este dublê recusa, imitando o "no LID found" do servidor.
     recusa: tuple[str, ...] = ()
 
-    async def send_message(self, jid: Any, texto: str) -> Any:
+    async def send_message(self, jid: Any, texto: str | SimpleNamespace) -> Any:
         if self._erro is not None:
             raise self._erro
         self.destinos.append(jid)
         if str(getattr(jid, "Server", "")) in self.recusa:
             raise RuntimeError(f"no LID found for {jid.User}@{jid.Server} from server")
+        if isinstance(texto, SimpleNamespace):
+            self.audios.append((str(jid.User), texto.dados, texto.audioMessage.PTT))
+            self.mimes_audio.append(texto.audioMessage.mimetype)
+            return SimpleNamespace(ID="wamid.audio")
         self.textos.append((str(jid.User), texto))
         return SimpleNamespace(ID="wamid.enviado")
 
     async def send_audio(self, jid: Any, audio: bytes, ptt: bool = False) -> Any:
+        mensagem = await self.build_audio_message(audio, ptt=ptt)
+        return await self.send_message(jid, mensagem)
+
+    async def build_audio_message(self, audio: bytes, ptt: bool = False) -> SimpleNamespace:
         if self._erro is not None:
             raise self._erro
-        self.audios.append((str(jid.User), audio, ptt))
-        return SimpleNamespace(ID="wamid.audio")
+        return SimpleNamespace(
+            dados=audio, audioMessage=SimpleNamespace(PTT=ptt, mimetype="audio/ogg")
+        )
 
     async def download_any(self, mensagem: Any) -> bytes:
         if self._erro is not None:
@@ -194,6 +204,17 @@ async def test_audio_sai_como_nota_de_voz() -> None:
     destino, audio, ptt = lib.audios[0]
     assert (destino, audio) == (TELEFONE, b"OggS-opus")
     assert ptt is True
+
+
+@pytest.mark.parametrize("mime", ["audio/ogg; codecs=opus", "audio/mpeg"])
+async def test_audio_preserva_mime_do_provedor_na_mensagem(mime: str) -> None:
+    lib = ClienteLibFalso()
+    cliente = ClienteQR(lib)
+
+    identificador = await cliente.send_audio(TELEFONE, b"audio", mime)
+
+    assert lib.mimes_audio == [mime]
+    assert identificador == "wamid.audio"
 
 
 async def test_falha_de_envio_vira_erro_do_canal() -> None:

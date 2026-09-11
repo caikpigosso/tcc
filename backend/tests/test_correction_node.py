@@ -53,7 +53,16 @@ async def test_sem_erro(estado) -> None:
 
 
 async def test_categoria_invalida_vira_gramatica(estado) -> None:
-    llm = LLMStub([{"tem_erro": True, "trecho_corrigido": "x", "categoria": "??"}])
+    llm = LLMStub(
+        [
+            {
+                "tem_erro": True,
+                "trecho_original": "a b c d",
+                "trecho_corrigido": "x",
+                "categoria": "??",
+            }
+        ]
+    )
     out = await detectar_erro(estado(mensagem_texto="a b c d"), config(llm=llm))
     assert out["correcao"].categoria == "gramatica"
 

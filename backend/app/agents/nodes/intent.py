@@ -11,34 +11,14 @@ from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 
+from app.agents.help_request import pedido_ajuda_atual
+from app.agents.nodes.fallback import confirmou_traducao, recusou_traducao
 from app.agents.services import servicos
 from app.agents.state import AgentState, Intencao
 from app.llm.base import Mensagem
 
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
-_SINAIS_NAO_ENTENDI = (
-    "não entendi",
-    "nao entendi",
-    "não escutei",
-    "nao escutei",
-    "repete",
-    "repetir",
-    "pode escrever",
-    "manda em texto",
-    "escreve",
-    "what?",
-    "didn't understand",
-    "didnt understand",
-    "i don't understand",
-    "translate",
-    "traduz",
-    "tradução",
-    "traducao",
-    "no entendí",
-    "no entendi",
-    "¿qué?",
-)
 _SINAIS_ENCERRAR = (
     "tchau",
     "até mais",
@@ -55,6 +35,15 @@ _SINAIS_ENCERRAR = (
 )
 # Horário explícito: "19h", "19 h", "19hs", "19:30", "7pm"
 _HORA_RE = re.compile(r"\b\d{1,2}\s?(?:h|hs|:\d{2}|pm|am)\b", re.IGNORECASE)
+_PRAZO_RELATIVO_RE = re.compile(
+    r"\b(?:daqui(?:\s+(?:a|uns?|umas?))?|em|in)\s*\d+\s*"
+    r"(?:min(?:uto)?s?|minutes?|h(?:oras?)?|hours?|dias?|days?)\b",
+    re.IGNORECASE,
+)
+_PEDIDO_RETORNO_RE = re.compile(
+    r"\b(?:me\s+(?:chama|chame|avisa|avise)|(?:call|message|text)\s+me)\b",
+    re.IGNORECASE,
+)
 _SINAIS_AGENDAR = (
     "amanhã",
     "amanha",
@@ -87,7 +76,12 @@ _SINAIS_AGENDAR = (
 
 
 def _tem_sinal_agendamento(texto_lower: str) -> bool:
-    return bool(_HORA_RE.search(texto_lower)) or any(s in texto_lower for s in _SINAIS_AGENDAR)
+    return (
+        bool(_HORA_RE.search(texto_lower))
+        or bool(_PRAZO_RELATIVO_RE.search(texto_lower))
+        or bool(_PEDIDO_RETORNO_RE.search(texto_lower))
+        or any(s in texto_lower for s in _SINAIS_AGENDAR)
+    )
 
 
 _PROMPT_SISTEMA = (
@@ -118,7 +112,7 @@ def _heuristica(texto: str, tem_audio_anterior: bool) -> tuple[Intencao | None, 
     if not t:
         return "conversar", url
 
-    if tem_audio_anterior and any(s in t for s in _SINAIS_NAO_ENTENDI):
+    if tem_audio_anterior and pedido_ajuda_atual(texto) is not None:
         return "nao_entendi", url
 
     if any(t == s or t.startswith(s) for s in _SINAIS_ENCERRAR):
@@ -136,6 +130,11 @@ async def classificar_intencao(
 
     # Modo proativo: não há mensagem do aluno; segue direto para conversar.
     if state.get("modo") == "proativo":
+        return {"intencao": "conversar", "url_enviada": None}
+
+    if tem_audio_anterior and confirmou_traducao(state):
+        return {"intencao": "nao_entendi", "url_enviada": None}
+    if tem_audio_anterior and recusou_traducao(state):
         return {"intencao": "conversar", "url_enviada": None}
 
     intencao, url = _heuristica(texto, tem_audio_anterior)
@@ -164,6 +163,6 @@ async def classificar_intencao(
         valor = "conversar"
     if valor not in _VALIDAS:
         valor = "conversar"
-    if valor == "nao_entendi" and not tem_audio_anterior:
+    if valor == "nao_entendi" and (not tem_audio_anterior or pedido_ajuda_atual(texto) is None):
         valor = "conversar"
     return {"intencao": cast(Intencao, valor), "url_enviada": url}

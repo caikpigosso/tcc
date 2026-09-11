@@ -41,6 +41,10 @@ class LLMError(Exception):
         self.provedor = provedor
 
 
+class RespostaLLMVazia(LLMError):
+    """Resposta HTTP válida, mas sem texto utilizável para o aluno."""
+
+
 @runtime_checkable
 class LLMProvider(Protocol):
     """Adaptador de um provedor de chat completion."""

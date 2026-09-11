@@ -27,6 +27,7 @@ from app.scheduler import (
     proxima_ocorrencia,
     sessoes_pendentes,
 )
+from tests.conftest import AGENTE_TESTE, agente_legado
 from tests.test_runner import AGORA, ClienteFalso, GrafoFalso, ProvedorFalso
 
 
@@ -64,6 +65,7 @@ async def aluno(session: AsyncSession, settings: Settings) -> Usuario:
         fuso_horario="America/Campo_Grande",
     )
     session.add(u)
+    session.add(agente_legado(u.id))
     await session.flush()
     cipher = TokenCipher(settings.master_key)
     session.add(
@@ -97,6 +99,7 @@ def _pendente(
     usuario_id: str, quando: datetime, *, id_: str, recorrencia: str | None = None
 ) -> SessaoEstudo:
     return SessaoEstudo(
+        agente_id=AGENTE_TESTE,
         id=id_,
         usuario_id=usuario_id,
         data_agendada=quando,
@@ -122,6 +125,7 @@ async def test_sessoes_pendentes_filtra_por_status_e_data(
             _pendente(aluno.id, AGORA - timedelta(minutes=5), id_="s-vencida"),
             _pendente(aluno.id, AGORA + timedelta(hours=2), id_="s-futura"),
             SessaoEstudo(
+                agente_id=AGENTE_TESTE,
                 id="s-cancelada",
                 usuario_id=aluno.id,
                 data_agendada=AGORA - timedelta(hours=1),

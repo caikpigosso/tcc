@@ -7,15 +7,17 @@ no construtor — nunca é logado nem devolvido em mensagem de erro.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
-from app.agents.state import Resposta
+from app.agents.state import Resposta, TipoResposta
 from app.config import Settings
 from app.voice import TTSProvider, VoiceError, selecionar_tts
+from app.voice.preferences import PerfilVoz
 from app.voice.stt import extensao_para, tipo_base
+from app.voice.tts import ElevenLabsTTS, FishAudioTTS
 
 log = logging.getLogger(__name__)
 
@@ -141,6 +143,14 @@ def tts_do_aluno(chaves_voz: Mapping[str, str] | None) -> TTSProvider | None:
     return adaptador
 
 
+def tts_do_perfil(perfil: PerfilVoz) -> TTSProvider:
+    adaptadores: dict[str, type[FishAudioTTS] | type[ElevenLabsTTS]] = {
+        "fishaudio": FishAudioTTS,
+        "elevenlabs": ElevenLabsTTS,
+    }
+    return adaptadores[perfil.provedor](modelo=perfil.modelo, voz_padrao=perfil.voice_id)
+
+
 async def enviar_respostas(
     cliente: ClienteMensagens,
     telefone: str,
@@ -148,9 +158,10 @@ async def enviar_respostas(
     *,
     tts: TTSProvider | None = None,
     chaves_voz: Mapping[str, str] | None = None,
-    idioma: str = "en",
+    idioma: str = "",
+    on_sent: Callable[[Resposta, TipoResposta, str], Awaitable[None]] | None = None,
 ) -> list[str]:
-    """Entrega as respostas ao aluno na ordem em que o grafo as produziu.
+    """Entrega as respostas em ordem, com detecção automática de idioma por padrão.
 
     ``tts`` é um override (útil em teste); sem ele, o adaptador sai das chaves de
     voz que o aluno cadastrou. Resposta de tipo ``audio`` só vira áudio de
@@ -158,17 +169,47 @@ async def enviar_respostas(
     seria sintetizado é enviado como mensagem de texto, e o aluno continua a
     conversa, só que escrita.
     """
-    tts = tts if tts is not None else tts_do_aluno(chaves_voz)
-    chave = (chaves_voz or {}).get(getattr(tts, "nome", "")) if tts is not None else None
+    tts_legado = tts
+    if tts_legado is None and any(not r.voz_configurada and r.tipo == "audio" for r in respostas):
+        tts_legado = tts_do_aluno(chaves_voz)
+    chave = (chaves_voz or {}).get(tts_legado.nome) if tts_legado is not None else None
     enviados: list[str] = []
     for resposta in respostas:
-        if resposta.tipo == "audio" and tts is not None and chave:
+        tipo: TipoResposta = "correcao" if resposta.tipo == "correcao" else "texto"
+        identificador: str | None = None
+        adaptador = tts_legado
+        chave_segmento = chave
+        idioma_segmento = idioma
+        voz_segmento: str | None = None
+        if resposta.voz_configurada:
+            perfil = resposta.perfil_voz
+            chave_segmento = (chaves_voz or {}).get(perfil.provedor) if perfil else None
+            adaptador = tts_do_perfil(perfil) if perfil and chave_segmento else None
+            idioma_segmento = resposta.idioma or ""
+            voz_segmento = perfil.voice_id if perfil else None
+        if resposta.tipo == "audio" and adaptador is not None and chave_segmento:
             try:
-                audio, mime = await tts.synthesize(resposta.texto, language=idioma, api_key=chave)
+                if resposta.voz_configurada:
+                    audio, mime = await adaptador.synthesize(
+                        resposta.texto,
+                        language=idioma_segmento,
+                        api_key=chave_segmento,
+                        voice_id=voz_segmento,
+                    )
+                else:
+                    audio, mime = await adaptador.synthesize(
+                        resposta.texto, language=idioma_segmento, api_key=chave_segmento
+                    )
             except Exception as exc:
                 log.warning("TTS indisponível (%s); enviando em texto.", type(exc).__name__)
             else:
-                enviados.append(await cliente.send_audio(telefone, audio, mime))
-                continue
-        enviados.append(await cliente.send_text(telefone, resposta.texto))
+                identificador = await cliente.send_audio(telefone, audio, mime)
+                tipo = "audio"
+        if identificador is None:
+            identificador = await cliente.send_text(telefone, resposta.texto)
+        if not identificador.strip():
+            raise WhatsAppError("Envio sem identificador de confirmação do transporte.")
+        if on_sent is not None:
+            await on_sent(resposta, tipo, identificador)
+        enviados.append(identificador)
     return enviados

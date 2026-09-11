@@ -35,6 +35,7 @@ from app.db import (
     get_session,
 )
 from app.llm.base import RespostaLLM
+from tests.conftest import AGENTE_TESTE
 
 AGORA = datetime(2026, 9, 10, 15, 0, tzinfo=timezone.utc)
 USUARIO_ID = "u-audio"
@@ -239,7 +240,10 @@ async def test_sessao_proativa_respeita_a_preferencia_salva(
     """RF04 §7: sem mensagem de entrada, só a preferência decide o formato."""
     usuario.preferencia_audio = True
     sessao = SessaoEstudo(
-        usuario_id=usuario.id, data_agendada=AGORA, status=StatusSessao.EM_ANDAMENTO
+        agente_id=AGENTE_TESTE,
+        usuario_id=usuario.id,
+        data_agendada=AGORA,
+        status=StatusSessao.EM_ANDAMENTO,
     )
     session.add(sessao)
     await session.flush()

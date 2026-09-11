@@ -10,13 +10,24 @@ Permitir que o aluno converse com o tutor no WhatsApp usando texto ou áudio, e 
 
 ## Regras de negócio
 
-1. Toda mensagem recebida é persistida em `mensagens` com `remetente='aluno'` e `tipo_conteudo` em `{'texto','audio'}` **antes** de qualquer processamento.
-2. Áudio recebido é transcrito (STT) para o idioma alvo da sessão; a transcrição é armazenada em `conteudo_texto` e o caminho da mídia em `url_audio`.
+1. A mensagem aceita para conversa é persistida em `mensagens` com `remetente='aluno'` e `tipo_conteudo` em `{'texto','audio'}` antes de invocar o grafo. No caso de áudio, download e transcrição acontecem primeiro; entradas cuja transcrição falhou não chegam ao runner.
+2. Áudio recebido é transcrito (STT) com detecção automática de idioma (`language=""`): o aluno pode falar no idioma materno, no alvo ou alternar entre eles. STT transcreve, não traduz. A transcrição é armazenada em `conteudo_texto` e o caminho da mídia em `url_audio`.
 3. Se a transcrição falhar ou vier vazia, o tutor responde em texto pedindo para repetir — não invoca o grafo.
 4. O tutor responde em **áudio** quando: a mensagem do aluno foi áudio **ou** o aluno pediu prática oral. Caso contrário, texto.
 5. A correção pedagógica (RF02), quando houver, sai **sempre em texto** e **antes** da resposta principal.
-6. Toda resposta enviada é persistida com `remetente='agente'` e o `tipo_conteudo` correspondente, incluindo a transcrição do áudio gerado (necessária para RF03).
-7. Idioma da conversa = `idioma_alvo` do aluno. O tutor não muda de idioma a menos que o aluno peça tradução (RF03).
+6. Respostas do grafo só são persistidas como mensagens do agente após confirmação individual do transporte, com ID WhatsApp não vazio e `tipo_conteudo` efetivamente enviado. Se o TTS falha e a alternativa escrita é enviada, o registro é `texto`, não `audio`. A transcrição do áudio confirmado fica em `conteudo_texto` para RF03. Falhas posteriores não apagam respostas anteriores já confirmadas. Aceitação pelo transporte não comprova entrega ou reprodução no aparelho.
+7. O `idioma_materno` é a base de acolhimento, orientação e explicação. O `idioma_alvo` é ensinado progressivamente dentro do assunto trazido pelo aluno, com exemplos e significado quando forem úteis. Perguntas de continuação e exercícios são opcionais, não uma obrigação a cada turno. Pedir ajuda no idioma materno ou misturar idiomas não é, por si só, erro.
+8. Sem experiência conhecida, o tutor começa simples e pergunta sobre ela. Ajusta a dificuldade às respostas disponíveis no histórico, verifica a tentativa antes de avançar e retoma explicações quando o aluno não entende. Pedidos explícitos de imersão são respeitados; ajuda no idioma materno continua disponível.
+9. O prompt do tutor recebe a correção do turno e continua respondendo ao conteúdo do aluno, sem repetir o bloco, a frase corrigida ou sua explicação. Responde à pergunta antes de oferecer prática; não transforma a própria pergunta do aluno em uma tarefa para ele responder. Não acrescenta correções ou sugestões de estilo por conta própria na resposta principal; reformulações e explicações explícitas continuam disponíveis quando o aluno as pede. Introduz no máximo uma construção nova quando útil, normalmente em 2–4 frases. Um esclarecimento em português deve ser reconhecido, sem insistência no exercício anterior nem repetição da justificativa gramatical.
+10. A síntese do diálogo também usa detecção automática (`idioma=""` em `enviar_respostas`), tanto em sessões reativas como proativas. Chamadas que informam um idioma explícito continuam sendo aceitas. A pronúncia de textos mistos depende do modelo/voz do provedor e exige avaliação auditiva real.
+
+### Extensão bilíngue configurável — implementada
+
+11. O mesmo agente alterna entre `idioma_materno` e `idioma_alvo`, conforme sua política configurada (`materno`, `alvo` ou `bilingue`). Cada idioma resolve um perfil salvo com provedor, modelo e voz, configurado no RF06. A escolha explícita prevalece sobre a ordem atual de provedores. Ver [ADR-008](../adr/ADR-008-voz-bilingue-configuravel.md).
+12. A resposta bilíngue é composta por segmentos ordenados com texto limpo, agente de origem e papel do idioma. Cada segmento usa seu perfil e resulta inicialmente em um áudio separado. O idioma é explícito no plano; o adaptador só transmite os campos aceitos pelo modelo. Isso substitui a síntese de texto misto com detecção automática da regra 10 apenas quando o novo modo estiver configurado.
+13. A correção textual continua antes da resposta principal. Explicações usam o materno e exemplos/prática usam o alvo no tutor bilíngue. Não há obrigação de duplicar cada frase nos dois idiomas. STT continua aceitando alternância, e sua transcrição não comprova erro de pronúncia.
+14. Tom, ritmo e risadas dependem das capacidades do modelo escolhido. Os controles permanecem desativados até avaliação auditiva; o envelope rejeita marcações expressivas. Não trocar de modelo/voz para obter um efeito. Correções não recebem risadas.
+15. Falha de síntese gera texto apenas para o segmento afetado, sem troca silenciosa de provedor. Persistir cada envio confirmado com tipo efetivo e preservar a ordem, sem reenviar segmentos anteriores. Webhook e scheduler usam a mesma configuração.
 
 ## Fluxo
 
@@ -24,12 +35,17 @@ Ver `docs/ARCHITECTURE.md` §3.
 
 ## Interfaces / contratos
 
+`voice/preferences.py` define os perfis persistidos e as políticas; `agents/segments.py` valida o envelope `{segmentos: [{idioma: "materno" | "alvo", texto: "..."}]}`. Limites: 1–6 segmentos, 2000 caracteres por segmento, 6000 no total. Envelope inválido vira resposta segura em texto, não JSON no histórico. A validação garante estrutura e papéis permitidos, não classifica o idioma semântico do texto gerado.
+
+Quando existe entrada do aluno, o tutor recebe a última mensagem `user` em JSON com `mensagem_aluno` e `correcao_preparada`. O segundo campo contém o feedback separado ou `null`, indicando que não há correção preparada naquele turno; isso não é uma garantia de correção gramatical. O início proativo sem entrada continua usando o marcador de início de sessão.
+
 ```python
 class STTProvider(Protocol):
-    async def transcribe(self, audio: bytes, mime: str, language: str) -> str: ...
+    async def transcribe(self, audio: bytes, mime: str, *, language: str, api_key: str) -> str: ...
 
 class TTSProvider(Protocol):
-    async def synthesize(self, text: str, language: str, voice_id: str | None) -> bytes: ...
+    async def synthesize(self, text: str, *, language: str, api_key: str,
+                         voice_id: str | None = None) -> tuple[bytes, str]: ...
 
 class WhatsAppClient(Protocol):
     async def send_text(self, to: str, text: str) -> str: ...        # retorna message_id
@@ -40,15 +56,26 @@ class WhatsAppClient(Protocol):
 class Resposta:
     tipo: Literal["texto", "audio", "correcao"]
     texto: str            # para áudio, é a transcrição (o que será sintetizado)
+    mensagem_id: str | None = None  # preenchido pelo runner para confirmar esta resposta
+    sessao_id: str | None = None
+    idioma: str | None = None
+    agente_origem: AgenteVoz | None = None
+    perfil_voz: PerfilVoz | None = None
+    voz_configurada: bool = False  # impede voltar ao seletor legado quando falta perfil
 ```
 
 ## Critérios de aceite
 
-- [ ] Mensagem de texto do aluno gera resposta em texto no idioma alvo em < 8 s (p95).
+- [ ] Mensagem de texto do aluno gera resposta em texto, com apoio no idioma materno e prática no alvo, em < 8 s (p95).
 - [ ] Mensagem de áudio do aluno é transcrita e gera resposta em áudio em < 15 s (p95).
 - [ ] Ordem de envio: correção (texto) → resposta principal → confirmações.
 - [ ] Todas as mensagens (entrada e saída) constam no histórico do dashboard.
 - [ ] Webhook rejeita requisições com assinatura inválida (HTTP 403).
+- [ ] Mesmo tutor alterna materno → alvo → materno usando exatamente os perfis configurados, sem perder contexto.
+- [ ] Alterar a política linguística de um agente altera os idiomas permitidos, sem mudar a política de outro agente.
+- [ ] Tag expressiva não aparece no texto pedagógico, no histórico nem no fallback escrito.
+- [ ] Falha em um segmento gera texto para esse segmento, sem trocar de provedor nem duplicar os já enviados.
+- [ ] Sessão reativa e sessão proativa usam os mesmos perfis e políticas persistidos.
 
 ## Casos de teste
 
@@ -59,7 +86,40 @@ class Resposta:
 | T01.3 | Áudio válido | STT chamado; resposta `audio` | `test_agents_graph.py` |
 | T01.4 | Áudio com STT retornando vazio | resposta pedindo repetição; grafo não executa | `test_whatsapp_webhook.py` |
 | T01.5 | `formatar_saida` com correção + resposta em áudio | `[correcao, audio]` nesta ordem | `test_output_node.py` |
+| T01.6 | Entrada e saída de diálogo bilíngue, reativa/proativa | STT/TTS sem idioma imposto; idioma explícito preservado em chamadas diretas | `test_voice_bilingue.py` |
+| T01.7 | Correção no turno atual | fala e correção chegam como campos JSON na última mensagem user; sem assistant prefill | `test_pedagogia_regressoes.py` |
+| T01.8 | Correção histórica descartada | tutor recebe a fala atual e `correcao_preparada: null`; sai somente a resposta principal | `test_correcao_turno_atual.py` |
+| T01.9 | Fish retorna HTTP 402, ou não há chave TTS | texto confirmado e persistido como texto; RF03 sem áudio fantasma | `test_entrega_confirmada.py` |
+| T01.10 | Síntese e envio de áudio confirmados | áudio persistido com ID do transporte | `test_entrega_confirmada.py` |
+| T01.11 | Falha de envio, ID vazio ou falha após primeira resposta | item não confirmado ausente; primeira entrega permanece gravada | `test_entrega_confirmada.py` |
+
+### Casos do modo bilíngue
+
+Os antigos cenários T01.12–T01.20 pertenciam à proposta substituída do ADR-007. Os testes abaixo usam provedores simulados e comprovam contratos/roteamento, não qualidade acústica.
+
+| ID | Cenário | Esperado | Arquivo |
+|---|---|---|---|
+| T01.21 | Mesmo tutor, materno → alvo → materno, Fish/ElevenLabs | Três segmentos na ordem, com idioma, modelo e voz correspondentes | `test_runtime_bilingue.py`, `test_voz_fluxo_completo.py` |
+| T01.22 | Mesmo provedor com vozes/modelos distintos | Preferências por idioma respeitadas sem usar defaults no lugar delas | `test_runtime_perfis.py` |
+| T01.23 | Agente configurado como materno, alvo ou bilíngue | Segmentos validados contra a política; sem papel fora do par do aluno | `test_runtime_bilingue.py` |
+| T01.24 | Configuração em turnos reativo e proativo | Mesmos perfis carregados em ambos; plano congelado no turno | `test_voz_fluxo_completo.py`, `test_runtime_perfis.py` |
+| T01.25 | Falha TTS no segmento intermediário | Áudio → texto → áudio; tipos efetivos confirmados, sem duplicação | `test_voz_fluxo_completo.py` |
+| T01.26 | Marcações no envelope ou correção antes dos áudios | Saída inválida rejeitada; correção permanece textual | `test_runtime_bilingue.py` |
+| T01.27 | Aluno sem perfis novos | Fluxo legado preservado; nenhuma preferência inventada | `test_voice_bilingue.py`, `test_configuracao_voz_api.py` |
+| T01.28 | Voz indisponível após salvar ou chave removida | Fallback escrito, sem uso silencioso do outro provedor | `test_voz_fluxo_completo.py`, `test_runtime_perfis.py` |
+
+## Avaliação pedagógica manual
+
+Para liberar o novo modo, configurar no painel os dois perfis, reabrir a tela e conferir a persistência; depois ouvir uma resposta real com alternância materno → alvo → materno. Repetir em sessão proativa, com provedores iguais e distintos, verificando voz, inteligibilidade, ordem e histórico. Uma falha de síntese deve produzir texto somente no trecho afetado. Validar tons/risadas separadamente por modelo, quando habilitados; testes de payload não comprovam o resultado acústico.
+
+Com um provedor real, verificar: (a) iniciante pt-BR aprendendo inglês pede ajuda; (b) aluno erra uma construção; (c) aluno acerta e recebe uma pequena progressão; (d) pedido de imersão; (e) falante de inglês aprendendo espanhol; (f) áudio com alternância entre idiomas. Observar explicação compreensível, exemplo correto e tentativa proporcional à dificuldade. Testes com respostas roteirizadas comprovam contratos e roteamento, não a qualidade linguística do modelo nem as metas de latência.
+
+Regressões conversacionais: após corrigir uma frase, o aluno explica seu sentido no idioma materno e recebe reconhecimento, não uma segunda correção; uma pergunta sobre o assunto recebe resposta efetiva após a correção; uma pergunta elíptica compreensível, como "Asta, and your favorite character?", não exige completar a estrutura gramatical. Verificar também que o tutor não inventa fatos quando desconhece a resposta. Esses critérios dependem da saída real do modelo, não de testes que fixem a redação do prompt.
+
+Validação de 10/09/2026 com `deepseek-flash`, em grafo isolado e sem envio ao WhatsApp: a pergunta recebeu resposta sobre o assunto e a elipse foi aceita sem correção. A guarda impediu blocos de correção originados apenas do histórico, mas o tutor ainda acrescentou explicações gramaticais antigas ao responder a um esclarecimento materno. Esse último critério permanece pendente: o envelope e o prompt orientam o modelo, mas não há validação semântica da resposta principal que assegure ausência de repetição. Alterações de modelo ou prompt exigem nova avaliação.
 
 ## Fora de escopo
 
-Imagens, documentos, figurinhas, mensagens de grupo, reações.
+Imagens, documentos, figurinhas, mensagens de grupo, reações. Diagnóstico CEFR, currículo persistente e progressão entre sessões seguem fora de escopo; a adaptação usa o histórico recente da sessão. Nível CEFR, IPA e timestamps não são pré-requisitos do modo bilíngue configurável. Estudar dois idiomas-alvo simultâneos e concatenar áudios de provedores diferentes também ficam fora desta entrega.
+
+Capacidades expressivas dos provedores, diagnóstico de crédito, limitações de confirmação e critérios de avaliação auditiva: [Voz](../VOZ.md). Decisão vigente para configuração e roteamento: [ADR-008](../adr/ADR-008-voz-bilingue-configuravel.md). O modo está implementado; direção expressiva permanece desativada. Interpretação de pedidos escritos para alternar o formato permanece fora de escopo.
