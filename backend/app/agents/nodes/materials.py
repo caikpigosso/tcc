@@ -1,5 +1,6 @@
 """Nó ``registrar_url`` (RF05)."""
 
+import logging
 from functools import partial
 from typing import Any
 
@@ -10,6 +11,13 @@ from app.agents.state import AgentState
 
 MSG_SEM_URL = "Não encontrei um link na sua mensagem. Pode reenviar?"
 MSG_CONFIRMACAO = "Recebi o link! Vou ler e já uso na nossa próxima conversa."
+#: Sem serviço de RAG não há o que confirmar: prometer a leitura seria mentir.
+MSG_SEM_RAG = (
+    "Recebi seu link, mas não consigo guardá-lo agora — a leitura de materiais está "
+    "indisponível. Pode me mandar de novo mais tarde?"
+)
+
+log = logging.getLogger(__name__)
 
 
 async def registrar_url(state: AgentState, config: RunnableConfig | None = None) -> dict[str, Any]:
@@ -31,10 +39,12 @@ async def registrar_url(state: AgentState, config: RunnableConfig | None = None)
         return {"resposta_texto": MSG_SEM_URL}
     disponiveis = servicos(config)
     rag = disponiveis.get("rag")
-    if rag is not None:
-        usuario_id = state["usuario_id"]
-        executor = disponiveis.get("tarefas") or tarefas_padrao()
-        executor.submeter(
-            partial(rag.registrar_url, usuario_id, url), nome=f"registrar_url:{usuario_id}"
-        )
+    if rag is None:
+        log.warning("Turno sem serviço de RAG; a URL do aluno não foi registrada.")
+        return {"resposta_texto": MSG_SEM_RAG}
+    usuario_id = state["usuario_id"]
+    executor = disponiveis.get("tarefas") or tarefas_padrao()
+    executor.submeter(
+        partial(rag.registrar_url, usuario_id, url), nome=f"registrar_url:{usuario_id}"
+    )
     return {"resposta_texto": MSG_CONFIRMACAO}

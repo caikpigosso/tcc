@@ -28,6 +28,7 @@ Permitir que o aluno converse com o tutor no WhatsApp usando texto ou áudio, e 
 13. A correção textual continua antes da resposta principal. Explicações usam o materno e exemplos/prática usam o alvo no tutor bilíngue. Não há obrigação de duplicar cada frase nos dois idiomas. STT continua aceitando alternância, e sua transcrição não comprova erro de pronúncia.
 14. Tom, ritmo e risadas dependem das capacidades do modelo escolhido. Os controles permanecem desativados até avaliação auditiva; o envelope rejeita marcações expressivas. Não trocar de modelo/voz para obter um efeito. Correções não recebem risadas.
 15. Falha de síntese gera texto apenas para o segmento afetado, sem troca silenciosa de provedor. Persistir cada envio confirmado com tipo efetivo e preservar a ordem, sem reenviar segmentos anteriores. Webhook e scheduler usam a mesma configuração.
+16. O encerramento da aplicação espera os turnos em andamento antes de derrubar o canal. Um turno responde em várias mensagens e cada uma só é gravada após a confirmação do transporte (regra 6): cortar no meio entrega ao aluno um pedaço da conversa — a correção sem a resposta do tutor — e não deixa registro do resto. No canal por QR o turno roda dentro do handler de evento da biblioteca, fora do ciclo de vida da requisição, então não há o que aguardar sem uma contagem explícita dos turnos em voo. A espera tem limite (30s): um turno travado em um provedor não impede o encerramento, e o que sobrar é registrado em log. No modo `meta` o turno roda dentro da requisição HTTP, já drenada pelo servidor.
 
 ## Fluxo
 
@@ -92,6 +93,8 @@ class Resposta:
 | T01.9 | Fish retorna HTTP 402, ou não há chave TTS | texto confirmado e persistido como texto; RF03 sem áudio fantasma | `test_entrega_confirmada.py` |
 | T01.10 | Síntese e envio de áudio confirmados | áudio persistido com ID do transporte | `test_entrega_confirmada.py` |
 | T01.11 | Falha de envio, ID vazio ou falha após primeira resposta | item não confirmado ausente; primeira entrega permanece gravada | `test_entrega_confirmada.py` |
+| T01.29 | Encerramento com turno em andamento | espera o turno terminar antes de cancelar o canal | `test_scheduler_canal.py`, `test_encerramento_turno.py` |
+| T01.30 | Encerramento com turno travado | a espera estoura e a aplicação encerra, com aviso em log | `test_scheduler_canal.py`, `test_encerramento_turno.py` |
 
 ### Casos do modo bilíngue
 

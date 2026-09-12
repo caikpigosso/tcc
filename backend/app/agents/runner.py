@@ -163,14 +163,43 @@ def provedores_disponiveis() -> dict[str, LLMProvider]:
     return encontrados
 
 
-def _embedding_de(
-    provedores: Mapping[str, LLMProvider], settings: Settings
-) -> EmbeddingProvider | None:
-    """O adaptador de embeddings é o mesmo do provedor configurado, se ele implementar."""
-    prov = provedores.get(settings.embedding_provider)
-    if prov is not None and hasattr(prov, "embed"):
-        return cast(EmbeddingProvider, prov)
-    return None
+def _embedding_de(settings: Settings) -> EmbeddingProvider | None:
+    """Provedor de embeddings do RAG conforme ``EMBEDDING_PROVIDER`` (ADR-005).
+
+    Não sai do mapa de provedores de chat: o provedor local não está lá, e o
+    ``OpenaiProvider`` de chat não gera embeddings — quem gera é o
+    ``OpenaiEmbeddingProvider``. Resolver pelo mapa de chat devolvia ``None`` em
+    toda configuração, e o RAG ficava mudo sem ninguém perceber.
+
+    Import local: mantém ``agents`` importável sem os adaptadores concretos. A
+    construção é barata — o modelo local só carrega no primeiro ``embed``, e o
+    ``lifespan`` aquece antes para o primeiro turno não pagar a carga.
+    """
+    try:
+        from app.llm.providers import embedding_padrao
+
+        return embedding_padrao(settings)
+    except Exception as exc:  # noqa: BLE001 — sem embeddings o turno segue sem RAG
+        log.warning("Provedor de embeddings indisponível: %s", exc)
+        return None
+
+
+def _rag_de(roteador: LLMRouter) -> RAGService | None:
+    """Serviço de RAG do turno (RF05), já com as chaves do aluno no roteador.
+
+    Recebe uma **fábrica** de sessão, não a sessão do turno: a indexação roda em
+    segundo plano, depois que a sessão do request já fechou.
+    """
+    if roteador.dimensoes_embedding is None:
+        return None
+    try:
+        from app.db import SessionLocal
+        from app.rag.retriever import RAGService as RAGConcreto
+
+        return RAGConcreto(roteador, SessionLocal)
+    except Exception as exc:  # noqa: BLE001 — sem RAG o turno responde sem material
+        log.warning("Serviço de RAG indisponível: %s", exc)
+        return None
 
 
 # ------------------------------------------------------------------------- serviços
@@ -401,7 +430,7 @@ async def processar_turno(
         chaves.llm,
         preferencia_rapido=settings.llm_preferencia_rapido,
         preferencia_forte=settings.llm_preferencia_forte,
-        embedding=svc.embedding,
+        embedding=svc.embedding if svc.embedding is not None else _embedding_de(settings),
     )
 
     # O turno inteiro sai como um evento só no log: duração, provedor que
@@ -462,8 +491,9 @@ async def _executar_grafo(
         return [Resposta(tipo="texto", texto=MSG_SEM_TOKEN)], None, False
 
     configuravel: dict[str, Any] = {"llm": roteador, "agora": svc.agora}
-    if svc.rag is not None:
-        configuravel["rag"] = svc.rag
+    rag = svc.rag if svc.rag is not None else _rag_de(roteador)
+    if rag is not None:
+        configuravel["rag"] = rag
     if svc.tarefas is not None:
         configuravel["tarefas"] = svc.tarefas
 

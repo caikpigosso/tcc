@@ -25,6 +25,7 @@ import asyncio
 import logging
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 from app.whatsapp.webhook import (
@@ -46,6 +47,64 @@ _LIMITE_MIDIAS = 64
 
 #: Instante em que o áudio é considerado grande demais para uma aula (2 min).
 LIMITE_AUDIO_SEGUNDOS = 120
+
+#: Quanto o encerramento espera pelos turnos ainda em andamento.
+#:
+#: Mesma ordem de grandeza do timeout de rede do cliente (``client._TIMEOUT``):
+#: o que falta ao turno é terminar as chamadas de síntese e envio.
+SEGUNDOS_DRENAGEM = 30.0
+
+
+class TurnosEmVoo:
+    """Conta os turnos sendo atendidos, para o encerramento não cortar um pela metade.
+
+    Um turno responde em várias mensagens — a correção sai em texto, a resposta
+    do tutor vem depois, às vezes em mais de um áudio — e cada uma só é gravada
+    em ``mensagens`` depois que o transporte confirma o envio (SPEC-RF01 §6).
+    Derrubar o canal no meio disso entrega ao aluno um pedaço da conversa, sem
+    registro do resto: ele recebe o reparo de uma frase e nenhuma resposta ao
+    que disse.
+
+    O turno roda dentro do handler de evento da biblioteca, não em uma task
+    nossa, então não há o que aguardar no encerramento — daí esta contagem.
+    """
+
+    def __init__(self) -> None:
+        self._ativos = 0
+        self._ocioso = asyncio.Event()
+        self._ocioso.set()
+
+    @property
+    def ativos(self) -> int:
+        """Quantos turnos estão sendo atendidos neste instante."""
+        return self._ativos
+
+    @asynccontextmanager
+    async def acompanhar(self) -> AsyncIterator[None]:
+        """Marca o turno como em andamento enquanto o bloco executa."""
+        self._ativos += 1
+        self._ocioso.clear()
+        try:
+            yield
+        finally:
+            self._ativos -= 1
+            if self._ativos == 0:
+                self._ocioso.set()
+
+    async def aguardar(self, segundos: float | None = None) -> bool:
+        """Espera os turnos terminarem; ``False`` se o tempo acabou antes.
+
+        O limite existe para um turno travado (provedor que não responde) não
+        impedir o encerramento da aplicação.
+        """
+        if self._ativos == 0:
+            return True
+        limite = SEGUNDOS_DRENAGEM if segundos is None else segundos
+        try:
+            await asyncio.wait_for(self._ocioso.wait(), limite)
+        except asyncio.TimeoutError:
+            return False
+        return True
 
 
 class WhatsAppQRError(Exception):
@@ -337,6 +396,7 @@ async def escutar(
     ao_mostrar_qr: Callable[[bytes], None] | None = None,
     ao_conectar: Callable[[ClienteQR], None] | None = None,
     ao_desconectar: Callable[[], None] | None = None,
+    turnos: TurnosEmVoo | None = None,
 ) -> None:
     """Conecta pelo QR Code e atende as mensagens até ser cancelado.
 
@@ -346,7 +406,11 @@ async def escutar(
 
     A sessão fica gravada em SQLite: o QR só é pedido no primeiro pareamento, e
     reinícios seguintes reconectam sozinhos.
+
+    ``turnos`` deixa quem encerra a aplicação esperar os turnos em andamento
+    antes de derrubar o canal; sem ele a contagem é interna e ninguém observa.
     """
+    turnos = turnos if turnos is not None else TurnosEmVoo()
     try:
         from neonize.aioze.client import NewAClient
         from neonize.aioze.events import ConnectedEv, DisconnectedEv, LoggedOutEv, MessageEv
@@ -392,7 +456,8 @@ async def escutar(
             cliente.registrar_midia(evento.media_id or evento.whatsapp_message_id, com_midia)
         # Mesmo ponto de entrada do webhook: escopo de correlação, busca do
         # aluno pelo telefone e tratamento de erro já vêm de lá.
-        await processar_evento(evento, deps_de(cliente))
+        async with turnos.acompanhar():
+            await processar_evento(evento, deps_de(cliente))
 
     await cliente_lib.connect()
     try:

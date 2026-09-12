@@ -32,6 +32,7 @@ from app.crypto import TokenCipher
 from app.db import Base, ConfiguracaoAPI, Mensagem, Remetente, TipoConteudo, Usuario
 from app.llm.base import RespostaLLM
 from app.whatsapp import DependenciasWebhook, dependencias, router
+from tests.conftest import RAGStub
 from tests.test_runner import AGORA, ClienteFalso
 
 TELEFONE = "5567999998888"
@@ -129,6 +130,9 @@ def montar(
                 provedores={"openai": llm},
                 settings=settings,
                 agora=lambda: AGORA,
+                # Explícito de propósito: sem isto o runner monta o RAG padrão,
+                # que abre sessão no banco da aplicação e quebra a hermeticidade.
+                rag=RAGStub(),
             ),
         )
         return deps, cliente

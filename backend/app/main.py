@@ -47,9 +47,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # recebe é o webhook HTTP.
     canal_qr: asyncio.Task[None] | None = None
     cliente_qr: ClienteMensagens | None = None
+    turnos_qr: Any = None
     if settings.usa_qr:
         try:
-            from app.whatsapp.qr_client import ClienteQR, escutar, imprimir_qr
+            from app.whatsapp.qr_client import ClienteQR, TurnosEmVoo, escutar, imprimir_qr
 
             def _deps_qr(cliente: ClienteQR) -> Any:
                 from app.whatsapp import DependenciasWebhook
@@ -64,6 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 nonlocal cliente_qr
                 cliente_qr = None
 
+            turnos_qr = TurnosEmVoo()
             canal_qr = asyncio.create_task(
                 escutar(
                     _deps_qr,
@@ -72,6 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     ao_mostrar_qr=imprimir_qr,
                     ao_conectar=_conectou,
                     ao_desconectar=_desconectou,
+                    turnos=turnos_qr,
                 )
             )
 
@@ -193,6 +196,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception as exc:  # noqa: BLE001 — em dev sem banco, seguimos sem scheduler
         log.warning("Scheduler não iniciado: %s", exc)
     yield
+    # O turno em andamento vem antes de derrubar o canal: ele ainda tem
+    # mensagens a enviar, e cada uma só é gravada depois que o transporte
+    # confirma (SPEC-RF01 §6). Cancelar primeiro deixa o aluno com metade da
+    # conversa — uma correção sem a resposta do tutor — e sem registro do resto.
+    if turnos_qr is not None and not await turnos_qr.aguardar():
+        log.warning(
+            "Encerrando com %d turno(s) ainda em andamento; respostas podem ter sido cortadas.",
+            turnos_qr.ativos,
+        )
     if canal_qr is not None:
         canal_qr.cancel()
         with suppress(asyncio.CancelledError):

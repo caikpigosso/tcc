@@ -14,7 +14,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from app.agents.nodes.materials import MSG_CONFIRMACAO, MSG_SEM_URL, registrar_url
+from app.agents.nodes.materials import MSG_CONFIRMACAO, MSG_SEM_RAG, MSG_SEM_URL, registrar_url
 from app.agents.services import TarefasAsyncio, servicos, tarefas_padrao
 from app.agents.state import AgentState
 from tests.conftest import RAGStub, config
@@ -179,9 +179,14 @@ async def test_sem_url_pede_o_link_e_nao_dispara_nada(estado) -> None:
     assert rag.urls == []
 
 
-async def test_sem_servico_de_rag_responde_normalmente(estado) -> None:
-    assert await registrar_url(com_url(estado), config()) == {"resposta_texto": MSG_CONFIRMACAO}
-    assert await registrar_url(com_url(estado), None) == {"resposta_texto": MSG_CONFIRMACAO}
+async def test_sem_servico_de_rag_avisa_em_vez_de_prometer(estado) -> None:
+    """Confirmar a leitura sem ter quem indexe é prometer o que não vai acontecer.
+
+    Em produção o runner sempre monta o serviço; cair aqui significa configuração
+    quebrada, e nesse caso o aluno precisa saber que o link não foi guardado.
+    """
+    assert await registrar_url(com_url(estado), config()) == {"resposta_texto": MSG_SEM_RAG}
+    assert await registrar_url(com_url(estado), None) == {"resposta_texto": MSG_SEM_RAG}
 
 
 # ------------------------------------------------------------ executor padrão

@@ -87,7 +87,7 @@ class AgentState(TypedDict, total=False):
     url_enviada: str | None
     contexto_rag: list[str]
     tem_erro: bool
-    correcao: Correcao | None
+    correcoes: list[Correcao]
     correcao_texto: str | None
     resposta_texto: str | None
     resposta_em_audio: bool
@@ -132,7 +132,7 @@ def estado_inicial(
         url_enviada=None,
         contexto_rag=[],
         tem_erro=False,
-        correcao=None,
+        correcoes=[],
         correcao_texto=None,
         resposta_texto=None,
         resposta_em_audio=False,

@@ -54,7 +54,7 @@ async def test_rejeita_correcao_materna_ou_apenas_espacamento(
 
     saida = await detectar_erro(estado, config(llm=llm))
 
-    assert saida == {"tem_erro": False, "correcao": None}
+    assert saida == {"tem_erro": False, "correcoes": []}
 
 
 async def test_mensagem_mista_ainda_corrige_tentativa_no_alvo() -> None:
@@ -79,7 +79,7 @@ async def test_mensagem_mista_ainda_corrige_tentativa_no_alvo() -> None:
     saida = await detectar_erro(estado, config(llm=llm))
 
     assert saida["tem_erro"] is True
-    assert saida["correcao"].trecho_corrigido == "I have a car"
+    assert saida["correcoes"][0].trecho_corrigido == "I have a car"
 
 
 async def test_explicacao_materna_nao_recebe_correcao_do_historico() -> None:
@@ -109,7 +109,7 @@ async def test_explicacao_materna_nao_recebe_correcao_do_historico() -> None:
     saida = await construir_grafo().ainvoke(estado, config(llm=llm))
 
     assert [r.tipo for r in saida["respostas"]] == ["texto"]
-    assert saida["correcao"] is None
+    assert saida["correcoes"] == []
     entrada = json.loads(llm.chamadas[-1]["mensagens"][-1].conteudo)
     assert entrada == {
         "mensagem_aluno": estado["mensagem_texto"],
@@ -139,7 +139,7 @@ async def test_detector_precisa_citar_trecho_da_mensagem_atual(original: str | N
 
     saida = await detectar_erro(estado, config(llm=llm))
 
-    assert saida == {"tem_erro": False, "correcao": None}
+    assert saida == {"tem_erro": False, "correcoes": []}
 
 
 @pytest.mark.parametrize(
@@ -174,5 +174,5 @@ async def test_correcao_atual_aceita_variacao_tipografica(mensagem: str, origina
     saida = await detectar_erro(estado, config(llm=llm))
 
     assert saida["tem_erro"] is True
-    assert saida["correcao"] is not None
-    assert saida["correcao"].trecho_corrigido == "his swords are amazing"
+    assert saida["correcoes"]
+    assert saida["correcoes"][0].trecho_corrigido == "his swords are amazing"

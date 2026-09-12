@@ -25,4 +25,4 @@ async def test_correcao_de_frase_antes_de_ponto_sem_espaco_no_stt() -> None:
     )
     saida = await detectar_erro(estado, config(llm=llm))
     assert saida["tem_erro"] is True
-    assert saida["correcao"].trecho_corrigido == "He has four swords."
+    assert saida["correcoes"][0].trecho_corrigido == "He has four swords."

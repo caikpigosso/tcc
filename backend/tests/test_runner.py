@@ -65,9 +65,12 @@ class GrafoFalso:
     def __init__(self, *patches: dict[str, Any]) -> None:
         self._patches = list(patches)
         self.estados: list[dict[str, Any]] = []
+        #: Config de cada invocação — é por onde os serviços injetados chegam aos nós.
+        self.configs: list[Any] = []
 
     async def ainvoke(self, estado: dict[str, Any], config: Any = None) -> dict[str, Any]:
         self.estados.append(dict(estado))
+        self.configs.append(config)
         saida = dict(estado)
         if self._patches:
             saida.update(self._patches.pop(0))

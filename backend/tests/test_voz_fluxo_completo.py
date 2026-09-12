@@ -14,7 +14,7 @@ from app.voice import ElevenLabsTTS, FishAudioTTS
 from app.voice.base import TTSProvider
 from app.voice.preferences import PerfilVoz
 from app.whatsapp import client as transporte
-from tests.conftest import AGENTE_TESTE, LLMStub
+from tests.conftest import AGENTE_TESTE, LLMStub, RAGStub
 from tests.test_runner import AGORA, ClienteFalso
 from tests.voice_scenario import CONFIGURACAO, ELEVEN_VOZ, FISH_VOZ, USUARIO, cenario_voz
 
@@ -88,6 +88,7 @@ async def test_configuracao_salva_chega_ao_envio_e_historico(
             provedores={"openai": llm},
             settings=cenario.settings,
             agora=lambda: AGORA,
+            rag=RAGStub(),  # o grafo é o real; sem dublê o RAG iria ao banco da app
         )
         cliente = ClienteFalso()
         async with cenario.fabrica() as session:

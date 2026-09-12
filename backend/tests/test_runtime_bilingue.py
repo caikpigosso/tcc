@@ -169,7 +169,7 @@ async def test_correcao_continua_antes_dos_segmentos_sem_sintese():
     from app.voice.preferences import PoliticasAgentes
 
     estado = estado_configurado(
-        tem_erro=True, correcao=Correcao("I has", "I have", "Use have with I.", "gramatica")
+        tem_erro=True, correcoes=[Correcao("I has", "I have", "Use have with I.", "gramatica")]
     )
     estado["configuracao_voz"] = configuracao().model_copy(
         update={"agentes": PoliticasAgentes(correcao="alvo")}

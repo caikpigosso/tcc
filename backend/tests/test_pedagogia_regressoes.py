@@ -31,7 +31,7 @@ async def test_deteccao_malformada_nao_quebra_a_aula(resposta: str) -> None:
         mensagem_texto="I like to travel",
     )
     saida = await detectar_erro(estado, config(llm=LLMStub([resposta])))
-    assert saida == {"tem_erro": False, "correcao": None}
+    assert saida == {"tem_erro": False, "correcoes": []}
 
 
 @pytest.mark.parametrize("era_audio", [False, True])
@@ -48,7 +48,7 @@ async def test_transcricao_nao_e_evidencia_de_pronuncia(era_audio: bool) -> None
         [{"tem_erro": True, "trecho_corrigido": "I like to travel", "categoria": "pronuncia"}]
     )
     saida = await detectar_erro(estado, config(llm=llm))
-    assert saida == {"tem_erro": False, "correcao": None}
+    assert saida == {"tem_erro": False, "correcoes": []}
 
 
 async def test_correcao_vazia_nao_e_enviada() -> None:
@@ -62,7 +62,7 @@ async def test_correcao_vazia_nao_e_enviada() -> None:
     saida = await detectar_erro(
         estado, config(llm=LLMStub([{"tem_erro": True, "trecho_corrigido": "   "}]))
     )
-    assert saida == {"tem_erro": False, "correcao": None}
+    assert saida == {"tem_erro": False, "correcoes": []}
 
 
 async def test_confirmacao_chega_ao_tradutor_no_grafo_real() -> None:
@@ -182,7 +182,7 @@ async def test_correcao_nao_cria_prefill_no_provedor() -> None:
 async def test_cabecalho_da_correcao_respeita_idioma_materno() -> None:
     estado = estado_inicial(usuario_id="u", sessao_id="s", idioma_alvo="es", idioma_materno="en-US")
     estado["tem_erro"] = True
-    estado["correcao"] = Correcao("yo es", "yo soy", "Use the first person.", "gramatica")
+    estado["correcoes"] = [Correcao("yo es", "yo soy", "Use the first person.", "gramatica")]
     saida = await gerar_correcao(estado)
     assert (
         saida["correcao_texto"]

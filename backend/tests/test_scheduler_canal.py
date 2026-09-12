@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -12,7 +13,7 @@ from app import main
 from app.config import Settings
 from app.scheduler import AvisoMaterial, DependenciasDisparo, DependenciasMaterial
 from app.whatsapp import DependenciasWebhook
-from app.whatsapp.qr_client import ClienteQR
+from app.whatsapp.qr_client import ClienteQR, TurnosEmVoo
 
 
 @dataclass
@@ -28,6 +29,7 @@ class CanalTeste:
     encerrado: anyio.Event = field(default_factory=anyio.Event)
     conectar: Callable[[ClienteQR], None] = lambda cliente: None
     desconectar: Callable[[], None] = lambda: None
+    turnos: TurnosEmVoo = field(default_factory=TurnosEmVoo)
 
 
 @pytest.fixture
@@ -67,7 +69,10 @@ def canal(monkeypatch: pytest.MonkeyPatch) -> CanalTeste:
         ao_mostrar_qr: Callable[[bytes], None],
         ao_conectar: Callable[[ClienteQR], None] | None = None,
         ao_desconectar: Callable[[], None] | None = None,
+        turnos: TurnosEmVoo | None = None,
     ) -> None:
+        assert turnos is not None, "o canal precisa expor os turnos em voo ao encerramento"
+        ambiente.turnos = turnos
         ambiente.conectar = ao_conectar or ambiente.conectar
         ambiente.desconectar = ao_desconectar or ambiente.desconectar
         ambiente.iniciado.set()
@@ -150,3 +155,50 @@ async def test_job_meta_preserva_canal_oficial(
         await canal.scheduler.get_job(job).func()
     canal.meta.send_text.assert_awaited_once_with("destino-teste", texto)
     canal.qr.send_text.assert_not_awaited()
+
+
+async def test_encerramento_espera_o_turno_em_voo(
+    canal: CanalTeste, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC-RF01 §16 / T01.29: o aluno não pode ficar com metade da conversa.
+
+    Um turno responde em várias mensagens e só grava cada uma após o transporte
+    confirmar. Derrubar o canal no meio entrega a correção e engole a resposta
+    do tutor — foi o que um reload em desenvolvimento provocou.
+    """
+    concluiu = False
+
+    async def turno() -> None:
+        nonlocal concluiu
+        async with canal.turnos.acompanhar():
+            await anyio.sleep(0.05)
+            concluiu = True
+
+    async with executar(canal, monkeypatch):
+        tarefa = asyncio.create_task(turno())
+        await anyio.sleep(0)
+        assert canal.turnos.ativos == 1
+
+    assert concluiu is True, "o encerramento cancelou o canal com o turno em andamento"
+    await tarefa
+
+
+async def test_encerramento_nao_fica_preso_em_turno_travado(
+    canal: CanalTeste, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T01.30: a espera tem limite; um turno travado não segura o encerramento."""
+    monkeypatch.setattr("app.whatsapp.qr_client.SEGUNDOS_DRENAGEM", 0.01)
+    liberar = anyio.Event()
+
+    async def turno() -> None:
+        async with canal.turnos.acompanhar():
+            await liberar.wait()
+
+    with anyio.fail_after(2):
+        async with executar(canal, monkeypatch):
+            tarefa = asyncio.create_task(turno())
+            await anyio.sleep(0)
+            assert canal.turnos.ativos == 1
+
+    liberar.set()
+    await tarefa
