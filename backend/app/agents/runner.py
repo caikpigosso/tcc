@@ -36,12 +36,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.graph import construir_grafo
 from app.agents.identity import garantir_identidades
 from app.agents.memory import carregar_memoria_dia
+from app.agents.routing import (
+    Encaminhamento,
+    confirmacao,
+    encaminhar,
+    esclarecimento,
+    fixar_destino,
+    roteador_de,
+)
 from app.agents.segments import resposta_segura, snapshot_configuracao
 from app.agents.services import RAGService, TarefasEmSegundoPlano
 from app.agents.state import Agendamento, Modo, Resposta, Turno, estado_inicial
 from app.config import Settings, get_settings
 from app.crypto import CryptoError, TokenCipher
 from app.db import (
+    AgenteEstudo,
     ConfiguracaoAPI,
     Mensagem,
     Remetente,
@@ -245,20 +254,27 @@ async def resolver_sessao(
     session: AsyncSession,
     usuario: Usuario,
     *,
+    agente: AgenteEstudo | None = None,
     agora: datetime,
     janela: timedelta = JANELA_SESSAO,
 ) -> SessaoEstudo:
-    """Reaproveita a sessão em andamento do aluno ou abre uma nova.
+    """Reaproveita a sessão em andamento **daquele agente** ou abre uma nova.
 
     A sessão em andamento é reaproveitada enquanto houver atividade dentro de
     ``janela`` (padrão: 30 min). Passado esse tempo ela é encerrada e a conversa
     seguinte começa em uma sessão nova — assim o histórico enviado ao LLM não
     mistura assuntos de dias diferentes.
+
+    O recorte é por agente (ADR-010): cada professor tem a própria sessão, e
+    voltar a um deles retoma a conversa que ficou aberta com ele. Sem ``agente``
+    vale o professor legado, que é o dono de tudo que antecede a ADR.
     """
+    agente = agente or await garantir_identidades(session, usuario)
     atual = await session.scalar(
         select(SessaoEstudo)
         .where(
             SessaoEstudo.usuario_id == usuario.id,
+            SessaoEstudo.agente_id == agente.id,
             SessaoEstudo.status == StatusSessao.EM_ANDAMENTO,
         )
         .order_by(SessaoEstudo.data_agendada.desc())
@@ -272,7 +288,7 @@ async def resolver_sessao(
 
     nova = SessaoEstudo(
         usuario_id=usuario.id,
-        agente_id=(await garantir_identidades(session, usuario)).id,
+        agente_id=agente.id,
         data_agendada=agora,
         status=StatusSessao.EM_ANDAMENTO,
     )
@@ -365,6 +381,50 @@ def _persistir_agendamento(
 
 
 # ---------------------------------------------------------------------------- turno
+async def _turno_do_roteador(
+    session: AsyncSession,
+    usuario: Usuario,
+    encaminhamento: Encaminhamento,
+    *,
+    texto: str,
+    era_audio: bool,
+    whatsapp_message_id: str | None,
+    url_audio: str | None,
+    agora: datetime,
+) -> list[Resposta]:
+    """Confirma a transferência ou pede esclarecimento, sem acionar a aula.
+
+    O pedido de troca fica no histórico do roteador, não no do professor: para
+    o professor ele não é conversa de aula, e o corretor (RF02) não deve avaliá-lo
+    como tentativa no idioma alvo. A resposta é texto e não custa chamada de LLM.
+    """
+    sessao = await resolver_sessao(
+        session, usuario, agente=await roteador_de(session, usuario), agora=agora
+    )
+    session.add(
+        Mensagem(
+            sessao_id=sessao.id,
+            remetente=Remetente.ALUNO,
+            tipo_conteudo=TipoConteudo.AUDIO if era_audio else TipoConteudo.TEXTO,
+            conteudo_texto=texto,
+            url_audio=url_audio,
+            whatsapp_message_id=whatsapp_message_id,
+            enviada_em=agora,
+        )
+    )
+    if encaminhamento.ambiguo:
+        aviso = esclarecimento(encaminhamento.candidatos, usuario.idioma_materno)
+    else:
+        await fixar_destino(session, usuario.id, encaminhamento.agente.id)
+        aviso = confirmacao(encaminhamento.agente, usuario.idioma_materno)
+    await session.flush()
+    resposta = Resposta(
+        tipo="texto", texto=aviso, mensagem_id=str(uuid.uuid4()), sessao_id=sessao.id
+    )
+    await session.commit()
+    return [resposta]
+
+
 async def processar_turno(
     session: AsyncSession,
     usuario: Usuario,
@@ -402,7 +462,29 @@ async def processar_turno(
         log.info("Evento %s já processado; reenvio ignorado.", whatsapp_message_id)
         return []
 
-    sessao = sessao_estudo or await resolver_sessao(session, usuario, agora=agora)
+    # Antes de qualquer coisa, de quem é este turno. O scheduler já chega com a
+    # sessão do agente agendado, então só a conversa reativa passa pelo roteador.
+    encaminhamento: Encaminhamento | None = None
+    if sessao_estudo is None and modo == "reativo":
+        encaminhamento = await encaminhar(session, usuario, texto)
+        if encaminhamento.do_roteador:
+            return await _turno_do_roteador(
+                session,
+                usuario,
+                encaminhamento,
+                texto=texto,
+                era_audio=era_audio,
+                whatsapp_message_id=whatsapp_message_id,
+                url_audio=url_audio,
+                agora=agora,
+            )
+
+    sessao = sessao_estudo or await resolver_sessao(
+        session,
+        usuario,
+        agente=encaminhamento.agente if encaminhamento else None,
+        agora=agora,
+    )
 
     # O histórico é lido antes de gravar a mensagem nova: ela entra no estado
     # como `mensagem_texto`, não como turno anterior.

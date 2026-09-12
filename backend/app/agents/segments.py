@@ -5,6 +5,7 @@ import re
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.agents.conversation_language import preferencia_conversa
+from app.agents.language import tentativa_no_alvo
 from app.agents.state import AgentState, Resposta, TipoResposta
 from app.voice.catalog import validar_perfil
 from app.voice.preferences import AgenteVoz, ConfiguracaoVoz, ConfiguracaoVozInvalida, PapelIdioma
@@ -98,10 +99,36 @@ def instrucao_segmentos(state: AgentState, agente: AgenteVoz) -> str:
         f"Os papéis permitidos para este agente são: {permitidos}. "
         f"materno corresponde a {state.get('idioma_materno', 'pt-BR')} e alvo a "
         f"{state.get('idioma_alvo', 'en')}. Cada segmento deve estar inteiramente no idioma "
-        "indicado, exceto citações literais necessárias. Use de 1 a 6 blocos coerentes, "
-        "no máximo 2000 caracteres por bloco e 6000 no total. A alternância é opcional. "
-        "A política de idiomas acima prevalece sobre as orientações gerais de idioma. "
+        "indicado, exceto citações literais necessárias. Use de 1 a 3 blocos coerentes, "
+        "no máximo 2000 caracteres por bloco e 6000 no total. Cada bloco vira uma mensagem "
+        "separada para o aluno: não parta um mesmo raciocínio em blocos diferentes e só abra "
+        "um bloco novo quando o idioma mudar. A alternância é opcional. "
+        + _direcionamento_idioma(state, papeis)
+        + "A política de idiomas acima prevalece sobre as orientações gerais de idioma. "
         "Não inclua voz, provedor, direção expressiva, tags, colchetes ou markdown."
+    )
+
+
+def _direcionamento_idioma(state: AgentState, papeis: tuple[PapelIdioma, ...]) -> str:
+    """Equilibra a mistura pelo que o aluno acabou de produzir (SPEC-RF01 §17).
+
+    Só faz sentido quando os dois papéis estão liberados: com um papel único a
+    política já decidiu. Sem isto, um aluno que pergunta inteiramente no idioma
+    alvo recebe a resposta quase toda no materno — ele arrisca e não ouve de
+    volta o idioma que veio praticar.
+    """
+    if len(papeis) < 2:
+        return ""
+    if not tentativa_no_alvo(
+        state.get("mensagem_texto") or "",
+        state.get("idioma_materno", "pt-BR"),
+        state.get("idioma_alvo", "en"),
+    ):
+        return ""
+    return (
+        "O aluno arriscou uma fala no idioma alvo nesta mensagem: responda "
+        "predominantemente em alvo, reservando materno para o que ele não "
+        "entenderia de outro jeito. "
     )
 
 
@@ -115,6 +142,28 @@ def resposta_segura(state: AgentState, agente: AgenteVoz) -> Resposta:
         agente_origem=agente,
         voz_configurada=True,
     )
+
+
+def _juntar_vizinhos(segmentos: list[Segmento]) -> list[Segmento]:
+    """Funde blocos seguidos no mesmo idioma (SPEC-RF01 §12).
+
+    Cada bloco vira uma mensagem separada no WhatsApp. Dois blocos seguidos no
+    mesmo idioma usam o mesmo perfil de voz, então separá-los não preserva nada:
+    só pica a fala em notas de voz que o aluno precisa tocar uma a uma. Trocas de
+    idioma continuam separadas — ali a voz muda de verdade.
+    """
+    juntados: list[Segmento] = []
+    for segmento in segmentos:
+        anterior = juntados[-1] if juntados else None
+        if anterior is None or anterior.idioma != segmento.idioma:
+            juntados.append(segmento)
+            continue
+        unido = f"{anterior.texto} {segmento.texto}"
+        if len(unido) > 2000:  # um áudio longo demais é pior que dois
+            juntados.append(segmento)
+            continue
+        juntados[-1] = anterior.model_copy(update={"texto": unido})
+    return juntados
 
 
 def resolver_segmentos(
@@ -132,7 +181,7 @@ def resolver_segmentos(
         return [resposta_segura(state, agente)]
     configuracao = configuracao_ativa(state)
     respostas: list[Resposta] = []
-    for segmento in saida.segmentos:
+    for segmento in _juntar_vizinhos(list(saida.segmentos)):
         idioma = {
             "alvo": state.get("idioma_alvo", "en"),
             "materno": state.get("idioma_materno", "pt-BR"),

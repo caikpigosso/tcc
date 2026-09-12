@@ -1,4 +1,4 @@
-"""Contexto do mesmo dia entre sessões, isolado por aluno e limitado em tamanho."""
+"""Contexto do mesmo dia entre sessões, isolado por aluno e agente, limitado em tamanho."""
 
 from datetime import datetime, timezone
 from typing import Final
@@ -28,6 +28,9 @@ async def carregar_memoria_dia(
         .join(SessaoEstudo, SessaoEstudo.id == Mensagem.sessao_id)
         .where(
             SessaoEstudo.usuario_id == usuario.id,
+            # Um professor não recebe a conversa do outro (ADR-010): sem este
+            # filtro, trocar de agente carregaria a aula anterior junto.
+            SessaoEstudo.agente_id == sessao.agente_id,
             Mensagem.sessao_id != sessao.id,
             Mensagem.enviada_em >= inicio.astimezone(timezone.utc),
             Mensagem.enviada_em <= agora,

@@ -28,20 +28,39 @@ class Destino(NamedTuple):
 
 _COMANDO = re.compile(r"^/agente\s+(?P<alvo>.+)$")
 _CITACAO = re.compile(r"[\"“”'](?P<dentro>[^\"“”']*)[\"“”']")
-_NEGACAO = re.compile(r"\b(nao|nunca|jamais|nenhum|nenhuma)\b")
-_HIPOTESE = re.compile(r"\b(se|caso|talvez|quando|seria|fosse)\b")
+_NEGACAO = re.compile(r"\b(nao|nunca|jamais|nenhum|nenhuma|not|never)\b|\b(?:do|does|wo|did)n'?t\b")
+_HIPOTESE = re.compile(r"\b(se|caso|talvez|quando|seria|fosse|if|maybe|perhaps)\b")
 _PEDIDO = re.compile(
     r"\b(quero|queria|gostaria|prefiro|pode|poderia|chama|chamar|falar|fala"
     r"|estudar|estudo|praticar|pratica|aula|vamos|troca|trocar|muda|mudar|volta|voltar)\b"
 )
+#: Pedido escrito no idioma que o aluno estuda, não no materno.
+#:
+#: O aluno de inglês conversa em inglês e pede a troca em inglês — foi assim que
+#: o caso apareceu ("I like talk to instructor for Spanish, please"). O padrão é
+#: mais estreito que o materno de propósito: no meio da aula o aluno **fala
+#: sobre** idiomas o tempo todo ("I study English", "My English is basic"), e
+#: aceitar qualquer verbo transformaria essas frases em troca de professor. Por
+#: isso exige marca de vontade, pedido ou transferência, nunca um verbo solto.
+_PEDIDO_ALVO = re.compile(
+    r"\b(want|wanna|let me|switch|change|transfer|move me|put me"
+    r"|talk to|talk with|speak to|speak with|practice|practise|please)\b"
+    r"|\b(?:i|we)'?d like\b|\blike to\b|\bcan you\b|\bcould you\b"
+)
 
 _IDIOMAS = {
     "ingles": "en",
+    "english": "en",
     "portugues": "pt",
+    "portuguese": "pt",
     "espanhol": "es",
+    "spanish": "es",
     "frances": "fr",
+    "french": "fr",
     "alemao": "de",
+    "german": "de",
     "italiano": "it",
+    "italian": "it",
 }
 
 
@@ -76,6 +95,9 @@ def selecionar(texto: str, destinos: Sequence[Destino]) -> tuple[str, ...] | Non
     A ordem de decisão importa: o comando explícito vence, a citação é removida
     antes de qualquer leitura, e negação ou hipótese encerram a análise. Só então
     o nome do agente e, por último, o idioma são considerados.
+
+    O pedido é reconhecido tanto no idioma materno quanto no idioma estudado —
+    quem está em aula de inglês pede a troca em inglês.
     """
     if not destinos:
         return None
@@ -95,7 +117,7 @@ def selecionar(texto: str, destinos: Sequence[Destino]) -> tuple[str, ...] | Non
     if sozinho:
         return sozinho
 
-    if not _PEDIDO.search(limpo):
+    if not _PEDIDO.search(limpo) and not _PEDIDO_ALVO.search(limpo):
         return None
 
     citados = tuple(d.id for d in destinos if _cita_identidade(limpo, d))

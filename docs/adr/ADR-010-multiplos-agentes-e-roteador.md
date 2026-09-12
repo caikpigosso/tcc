@@ -161,6 +161,28 @@ Enquanto esta proposta não for aprovada, os ADRs anteriores não mudam de statu
 - A conclusão exige fluxo painel → agendamento → roteador → agente, verificado
   primeiro com transportes isolados; contatos reais exigem autorização específica.
 
+## Estado da implementação
+
+A decisão ainda consta como **Proposto**; o passo 3 foi implementado para destravar
+a conversa reativa, em que o aluno pedia outro professor e continuava com o mesmo.
+
+| Passo | Estado |
+|---|---|
+| 1. Esquema e migrações | tabelas e modelos existem (`agentes_estudo`, `roteamento_conversas`, `convites_estudo`, `memorias_sessao`) |
+| 2. Isolamento de histórico e memória | **parcial**: sessão e memória do dia já são por agente; materiais/RAG e resumos ainda são por aluno |
+| 3. Destino ativo, seleção explícita e transferência | **feito** para o canal reativo: `agents/routing.py` + `agents/routing_selection.py` |
+| 4. Convites duráveis no scheduler | pendente — o scheduler continua usando a sessão agendada, sem convite |
+| 5. Painel, voz e agendamentos por agente | pendente |
+| 6. Regressões de migração e concorrência | pendente |
+
+O que já vale em produção: o pedido de troca é reconhecido no idioma materno e no
+idioma estudado, vira comando de roteamento (não roda o grafo de ensino nem é
+avaliado pelo corretor), grava `roteamento_conversas` com versão e leva a conversa
+para a sessão daquele professor. Pedido ambíguo gera pergunta do roteador, sem troca.
+
+O controle de versão do destino é gravado, mas ainda **não** é conferido antes do
+envio: uma saída preparada antes da troca não é bloqueada por ele hoje.
+
 ## Ordem de implementação após aprovação
 
 1. Consolidar esquema com a ADR-009 e criar migrações compatíveis com o estado real do banco.
