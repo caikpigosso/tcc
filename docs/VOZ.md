@@ -29,7 +29,7 @@ O contrato completo está no [ADR-008](adr/ADR-008-voz-bilingue-configuravel.md)
 2. Em **Tokens de API**, cadastrar a chave de cada provedor escolhido.
 3. Em **Voz e idiomas**, selecionar idioma nativo e idioma em aprendizado; preencher provedor, modelo e ID da voz nos dois perfis. Copiar o ID do painel do respectivo provedor, não o nome da voz.
 4. Definir a política de tutor, apoio e correção; ativar o modo e salvar. O backend consulta metadados de voz/modelo, sem gerar áudio pago. Erro de validação não substitui as preferências anteriores.
-5. Reabrir a tela para conferir os valores. Para receber voz, ativar também a preferência de áudio no perfil ou enviar uma mensagem de áudio.
+5. Reabrir a tela para conferir os valores. Para receber voz, ativar também a preferência de áudio no perfil, enviar uma mensagem de áudio ou pedir por escrito ("manda em áudio") — o pedido escrito vale só para aquela resposta.
 
 `GET/PUT /api/v1/voz` carregam/salvam a configuração autenticada; `GET /api/v1/voz/catalogo` informa modelos e idiomas permitidos. O catálogo atual oferece Fish `s2-pro`/`s2.1-pro`/`s2.1-pro-free` e ElevenLabs `eleven_multilingual_v2`/`eleven_flash_v2_5`/`eleven_v3`. Os idiomas disponíveis são `pt-BR`, `en`, `es`, `fr`, `de`, `it`, `ja`, `ko` e `zh`.
 
@@ -82,7 +82,7 @@ Isso evita silêncio e rollback por indisponibilidade do LLM; não corrige a
 indisponibilidade do provedor nem comprova entrega no aparelho. Se o traceback
 termina em `detectar_erro`, ele não demonstra uma falha de codec ou de TTS.
 
-1. Conferir se o formato solicitado foi áudio: entrada de áudio ou preferência de áudio salva no perfil. Um pedido por escrito, sozinho, ainda não é interpretado como comando de mudança de formato.
+1. Conferir se o formato solicitado foi áudio: entrada de áudio, preferência de áudio salva no perfil ou pedido escrito reconhecido no turno (`agents/audio_request.py`; menção, negação e condição não contam). O pedido escrito não muda a preferência salva.
 2. Conferir se há chave válida do provedor salvo para o idioma, não apenas de LLM. Somente no modo legado a seleção prioriza ElevenLabs e depois Fish Audio; nenhum modo tenta automaticamente outro TTS após falha de síntese.
 3. Verificar o erro do provedor sem registrar tokens nem conteúdo de conversas. Uma chave válida não garante saldo, quota ou acesso ao modelo.
 4. Se a síntese funcionar, investigar o upload/envio pelo canal ativo (Meta ou QR) e o ID retornado. Não usar o tipo planejado como prova de envio.

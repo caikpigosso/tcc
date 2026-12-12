@@ -23,6 +23,7 @@ from app.agents.runner import (
     ServicosTurno,
     carregar_chaves,
     processar_turno,
+    provedores_disponiveis,
     resolver_sessao,
 )
 from app.agents.state import Agendamento, Resposta
@@ -39,6 +40,7 @@ from app.db import (
     Usuario,
 )
 from app.llm.base import RespostaLLM
+from app.llm.providers import OpenaiProvider
 from app.whatsapp.client import enviar_respostas
 from tests.conftest import AGENTE_TESTE, agente_legado
 
@@ -508,6 +510,41 @@ async def test_carregar_chaves_separa_llm_e_voz(
     assert chaves.chave_de("elevenlabs") == "el-token-do-aluno"
     assert chaves.chave_de("fishaudio") == ""
     assert chaves.chave_de(None) == ""
+
+
+async def test_carregar_chaves_inclui_kimi_e_glm(
+    session: AsyncSession, usuario: Usuario, settings: Settings
+) -> None:
+    """O dashboard aceita chave de Kimi e GLM; o turno precisa enxergá-las."""
+    cfg = await session.scalar(
+        select(ConfiguracaoAPI).where(ConfiguracaoAPI.usuario_id == usuario.id)
+    )
+    assert cfg is not None
+    cipher = TokenCipher(settings.master_key)
+    cfg.token_kimi_criptografado = cipher.encrypt("kimi-token", usuario.id)
+    cfg.token_glm_criptografado = cipher.encrypt("glm-token", usuario.id)
+    await session.commit()
+
+    chaves = await carregar_chaves(session, usuario, settings=settings)
+
+    assert chaves.llm == {
+        "openai": "sk-token-do-aluno",
+        "kimi": "kimi-token",
+        "glm": "glm-token",
+    }
+
+
+def test_provedores_do_turno_sao_adaptadores_de_chat(settings: Settings) -> None:
+    """Regressão: "openai" resolvia para o ``OpenaiEmbeddingProvider``.
+
+    Os dois adaptadores se chamam "openai"; a busca por nome achava o de
+    embeddings primeiro e todo turno com chave da OpenAI quebrava com
+    ``AttributeError`` em ``complete``, sem nenhuma resposta ao aluno.
+    """
+    mapa = provedores_disponiveis(settings)
+
+    assert isinstance(mapa["openai"], OpenaiProvider)
+    assert all(callable(getattr(p, "complete", None)) for p in mapa.values())
 
 
 async def test_resolver_sessao_cria_uma_unica_sessao(

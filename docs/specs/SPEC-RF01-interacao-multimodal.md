@@ -13,7 +13,7 @@ Permitir que o aluno converse com o tutor no WhatsApp usando texto ou áudio, e 
 1. A mensagem aceita para conversa é persistida em `mensagens` com `remetente='aluno'` e `tipo_conteudo` em `{'texto','audio'}` antes de invocar o grafo. No caso de áudio, download e transcrição acontecem primeiro; entradas cuja transcrição falhou não chegam ao runner.
 2. Áudio recebido é transcrito (STT) com detecção automática de idioma (`language=""`): o aluno pode falar no idioma materno, no alvo ou alternar entre eles. STT transcreve, não traduz. A transcrição é armazenada em `conteudo_texto` e o caminho da mídia em `url_audio`.
 3. Se a transcrição falhar ou vier vazia, o tutor responde em texto pedindo para repetir — não invoca o grafo.
-4. O tutor responde em **áudio** quando: a mensagem do aluno foi áudio **ou** o aluno pediu prática oral. Caso contrário, texto.
+4. O tutor responde em **áudio** quando: a mensagem do aluno foi áudio, **ou** a preferência de áudio está ligada no perfil, **ou** o aluno pediu por escrito para ouvir a resposta ("manda em áudio", "como fica isso em áudio?", "como se pronuncia..."). Caso contrário, texto. O pedido escrito é reconhecido por heurística determinística em `agents/audio_request.py` (menção, negação e condição não contam), vale **só para o turno** e não altera a preferência salva. O prompt do tutor nunca afirma que não consegue enviar áudio.
 5. A correção pedagógica (RF02), quando houver, sai **sempre em texto** e **antes** da resposta principal.
 6. Respostas do grafo só são persistidas como mensagens do agente após confirmação individual do transporte, com ID WhatsApp não vazio e `tipo_conteudo` efetivamente enviado. Se o TTS falha e a alternativa escrita é enviada, o registro é `texto`, não `audio`. A transcrição do áudio confirmado fica em `conteudo_texto` para RF03. Falhas posteriores não apagam respostas anteriores já confirmadas. Aceitação pelo transporte não comprova entrega ou reprodução no aparelho.
 7. O `idioma_materno` é a base de acolhimento, orientação e explicação. O `idioma_alvo` é ensinado progressivamente dentro do assunto trazido pelo aluno, com exemplos e significado quando forem úteis. Perguntas de continuação e exercícios são opcionais, não uma obrigação a cada turno. Pedir ajuda no idioma materno ou misturar idiomas não é, por si só, erro.
@@ -100,6 +100,9 @@ class Resposta:
 | T01.32 | Política de um idioma só, ou sessão proativa | envelope sem direcionamento de idioma | `test_resposta_segmentada.py` |
 | T01.33 | Blocos seguidos no mesmo idioma | fundidos em uma mensagem; troca de idioma permanece separada | `test_resposta_segmentada.py` |
 | T01.34 | Fusão que estouraria o limite por segmento | blocos preservados separados | `test_resposta_segmentada.py` |
+| T01.35 | Texto pedindo áudio ("como ficaria isso em áudio?"), sem preferência | resposta `audio`; prompt com o bloco do pedido | `test_pedido_audio.py` |
+| T01.36 | Texto comum, ou menção/negação de áudio | resposta `texto`; nenhum bloco de pedido | `test_pedido_audio.py` |
+| T01.37 | Sessão proativa | só a preferência decide o formato | `test_pedido_audio.py` |
 
 ### Casos do modo bilíngue
 
@@ -130,4 +133,4 @@ Validação de 10/09/2026 com `deepseek-flash`, em grafo isolado e sem envio ao 
 
 Imagens, documentos, figurinhas, mensagens de grupo, reações. Diagnóstico CEFR, currículo persistente e progressão entre sessões seguem fora de escopo; a adaptação usa o histórico recente da sessão. Nível CEFR, IPA e timestamps não são pré-requisitos do modo bilíngue configurável. Estudar dois idiomas-alvo simultâneos e concatenar áudios de provedores diferentes também ficam fora desta entrega.
 
-Capacidades expressivas dos provedores, diagnóstico de crédito, limitações de confirmação e critérios de avaliação auditiva: [Voz](../VOZ.md). Decisão vigente para configuração e roteamento: [ADR-008](../adr/ADR-008-voz-bilingue-configuravel.md). O modo está implementado; direção expressiva permanece desativada. Interpretação de pedidos escritos para alternar o formato permanece fora de escopo.
+Capacidades expressivas dos provedores, diagnóstico de crédito, limitações de confirmação e critérios de avaliação auditiva: [Voz](../VOZ.md). Decisão vigente para configuração e roteamento: [ADR-008](../adr/ADR-008-voz-bilingue-configuravel.md). O modo está implementado; direção expressiva permanece desativada. Pedidos escritos valem para um turno; alternar o formato de forma permanente por mensagem permanece fora de escopo (é feito na preferência do perfil).

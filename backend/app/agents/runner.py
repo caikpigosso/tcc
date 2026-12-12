@@ -22,7 +22,6 @@ turno inteiro é testável sem rede.
 
 from __future__ import annotations
 
-import importlib
 import logging
 import uuid
 from collections.abc import Callable, Mapping
@@ -71,7 +70,7 @@ JANELA_SESSAO = timedelta(minutes=30)
 # Quantos turnos anteriores entram no estado do grafo (o prompt do tutor corta em 12).
 MAX_TURNOS_HISTORICO = 20
 
-PROVEDORES_LLM: tuple[str, ...] = ("openai", "anthropic", "deepseek")
+PROVEDORES_LLM: tuple[str, ...] = ("openai", "anthropic", "deepseek", "kimi", "glm")
 PROVEDORES_VOZ: tuple[str, ...] = ("elevenlabs", "fishaudio")
 
 MSG_SEM_TOKEN = (
@@ -141,35 +140,21 @@ async def carregar_chaves(
 
 
 # ----------------------------------------------------------------------- provedores
-def _classe_provedor(nome: str) -> type[Any] | None:
-    """Procura o adaptador concreto de ``nome`` em ``app.llm.providers``.
+def provedores_disponiveis(settings: Settings | None = None) -> dict[str, LLMProvider]:
+    """Adaptadores de chat do roteador, com os modelos e endereços do ``.env``.
 
-    Tolerante de propósito: enquanto um adaptador não existir, o provedor
-    simplesmente fica de fora do roteador.
+    Delega a ``provedores_padrao``, o mesmo mapa que o RAG usa. A versão
+    anterior varria ``app.llm.providers`` pelo atributo ``nome`` e devolvia a
+    primeira classe que batesse — para "openai" era o ``OpenaiEmbeddingProvider``,
+    importado antes do ``OpenaiProvider``, e todo turno com chave da OpenAI
+    quebrava em ``complete``. Também construía sem ``modelos`` nem ``base_url``,
+    ignorando ``*_MODELO_*`` e ``*_BASE_URL``.
+
+    Import local: mantém ``agents`` importável sem os adaptadores concretos.
     """
-    for caminho in ("app.llm.providers", f"app.llm.providers.{nome}_provider"):
-        try:
-            modulo = importlib.import_module(caminho)
-        except ImportError:
-            continue
-        for obj in vars(modulo).values():
-            if isinstance(obj, type) and getattr(obj, "nome", None) == nome:
-                return obj
-    return None
+    from app.llm.providers import provedores_padrao
 
-
-def provedores_disponiveis() -> dict[str, LLMProvider]:
-    """Instancia os adaptadores de LLM publicados em ``app.llm.providers``."""
-    encontrados: dict[str, LLMProvider] = {}
-    for nome in PROVEDORES_LLM:
-        classe = _classe_provedor(nome)
-        if classe is None:
-            continue
-        try:
-            encontrados[nome] = cast(LLMProvider, classe())
-        except Exception as exc:  # adaptador incompleto não derruba o turno
-            log.warning("Adaptador de %s indisponível: %s", nome, type(exc).__name__)
-    return encontrados
+    return provedores_padrao(settings)
 
 
 def _embedding_de(settings: Settings) -> EmbeddingProvider | None:
@@ -508,7 +493,7 @@ async def processar_turno(
 
     chaves = await carregar_chaves(session, usuario, settings=settings)
     roteador = LLMRouter(
-        svc.provedores if svc.provedores is not None else provedores_disponiveis(),
+        svc.provedores if svc.provedores is not None else provedores_disponiveis(settings),
         chaves.llm,
         preferencia_rapido=settings.llm_preferencia_rapido,
         preferencia_forte=settings.llm_preferencia_forte,
